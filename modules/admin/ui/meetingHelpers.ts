@@ -55,6 +55,22 @@ export function isMeetingLive(meeting: Pick<DemoMeeting, "startsAt" | "endsAt" |
   return new Date(meeting.startsAt).getTime() <= now && now <= new Date(meeting.endsAt).getTime();
 }
 
+export function isMeetingJoinOpen(meeting: Pick<DemoMeeting, "endsAt" | "status" | "meetLink">) {
+  if (meeting.status !== "SCHEDULED" || !meeting.meetLink) return false;
+  return Date.now() <= new Date(meeting.endsAt).getTime();
+}
+
+export function meetingJoinHref(meetingId: string) {
+  return `/join/${meetingId}`;
+}
+
+export function pickNextUpcomingDemo(meetings: DemoMeeting[], now = new Date()) {
+  const t = now.getTime();
+  return [...meetings]
+    .filter((m) => m.status === "SCHEDULED" && new Date(m.endsAt).getTime() >= t)
+    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0] ?? null;
+}
+
 export function relativeWhen(iso: string, now = new Date()) {
   const start = new Date(iso);
   const diffMs = start.getTime() - now.getTime();

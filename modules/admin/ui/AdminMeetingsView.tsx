@@ -25,7 +25,7 @@ import CompleteMeetingModal from "@/modules/admin/ui/CompleteMeetingModal";
 import AdminMeetingCard from "@/modules/admin/ui/AdminMeetingCard";
 import AdminMeetingWeekCalendar from "@/modules/admin/ui/AdminMeetingWeekCalendar";
 import { AdminPage, AdminSurface } from "@/modules/admin/ui/AdminChrome";
-import { startOfWeek } from "@/modules/admin/ui/meetingHelpers";
+import { isMeetingJoinOpen, meetingJoinHref, startOfWeek } from "@/modules/admin/ui/meetingHelpers";
 
 export default function AdminMeetingsView() {
   const toast = useToast();
@@ -273,7 +273,10 @@ export default function AdminMeetingsView() {
             <AdminMeetingCard
               meeting={selected}
               busy={actingId === selected.id}
-              onJoin={(meeting) => window.open(meeting.meetLink ?? "", "_blank", "noopener,noreferrer")}
+              onJoin={(meeting) => {
+                if (!isMeetingJoinOpen(meeting)) return;
+                window.open(meetingJoinHref(meeting.id), "_blank", "noopener,noreferrer");
+              }}
               onReschedule={openReschedule}
               onConclude={setCompleteMeeting}
               onCancel={(meeting) => void handleCancel(meeting)}

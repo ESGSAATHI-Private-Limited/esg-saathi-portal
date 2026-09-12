@@ -54,9 +54,9 @@ Marketing landing (`Hero`, `Navbar`, etc.) remains under `components/` until a d
 
 | URL | Module |
 |-----|--------|
-| `/user/dashboard` | `dashboard` shell + `?view=` registry |
+| `/user/dashboard` | User workspace shell + `?view=` registry (non-admin roles) |
 | `/login` | `auth-ui` |
-| `/admin` | Redirect → `/user/dashboard` (admin role) |
+| `/admin` | Admin workspace shell + `?view=` registry |
 | `/blog/*` | `blog` |
 | `/contact` | `contact` |
 | `app/api/database/*` | Supabase edge routes (contact/waitlist) |
@@ -152,7 +152,7 @@ When adding a feature:
 - [x] Move product code under `modules/`
 - [x] Platform HTTP client unified
 - [x] Dashboard view registry
-- [x] Legacy `/admin` redirect
+- [x] Admin workspace at `/admin` (non-admin roles stay on `/user/dashboard`)
 - [x] Remove `lib/` and `components/Dashboard/` shims
 - [x] Delete legacy admin monolith
 - [x] Auth route guard via `proxy.ts` (Next.js 16)

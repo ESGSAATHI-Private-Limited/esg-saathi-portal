@@ -3,6 +3,7 @@
 import type { DemoMeeting } from "@/modules/admin/api/adminApi";
 import {
   formatClock,
+  isMeetingJoinOpen,
   isMeetingLive,
   relativeWhen,
   statusChipClass,
@@ -56,10 +57,12 @@ export default function AdminMeetingCard({
       </div>
       {scheduled ? (
         <div className="dash-meeting-card__actions">
-          {meeting.meetLink && onJoin ? (
+          {isMeetingJoinOpen(meeting) && onJoin ? (
             <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => onJoin(meeting)}>
               Join
             </button>
+          ) : scheduled && new Date(meeting.endsAt).getTime() < Date.now() ? (
+            <span className="dash-muted">Link expired</span>
           ) : null}
           {onConclude ? (
             <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={() => onConclude(meeting)}>

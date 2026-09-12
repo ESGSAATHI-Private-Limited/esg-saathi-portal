@@ -16,7 +16,7 @@ import {
   type AdminWaitlistEntry,
   type DemoMeeting,
 } from "@/modules/admin/api/adminApi";
-import { formatClock, relativeWhen } from "@/modules/admin/ui/meetingHelpers";
+import { formatClock, isMeetingJoinOpen, meetingJoinHref, pickNextUpcomingDemo, relativeWhen } from "@/modules/admin/ui/meetingHelpers";
 import {
   readAdminContactsCache,
   readAdminWaitlistCache,
@@ -193,15 +193,12 @@ export default function AdminDashboardView({
           listAdminContacts(0),
           listAdminWaitlist(),
           listPendingAdminUsers(0, 1).catch(() => null),
-          listAdminMeetings("SCHEDULED", 0, 20).catch(() => null),
+          listAdminMeetings("SCHEDULED", 0, 100).catch(() => null),
         ]);
         persistContactsState(cData.content, 0, !cData.last, cData.totalElements);
         applyWaitlist(wData);
         setPendingApprovals(pending?.totalElements ?? 0);
-        const upcoming = [...(scheduled?.content ?? [])].sort(
-          (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
-        );
-        setNextDemo(upcoming[0] ?? null);
+        setNextDemo(pickNextUpcomingDemo(scheduled?.content ?? []));
       } catch (err) {
         if (!options?.silent) {
           toast.error(err instanceof Error ? err.message : "Failed to load dashboard");
@@ -491,11 +488,11 @@ export default function AdminDashboardView({
                   </p>
                 </div>
                 <div className="admin-banner__actions">
-                  {nextDemo.meetLink ? (
+                  {isMeetingJoinOpen(nextDemo) ? (
                     <button
                       type="button"
                       className="btn-primary btn-sm"
-                      onClick={() => window.open(nextDemo.meetLink ?? "", "_blank", "noopener,noreferrer")}
+                      onClick={() => window.open(meetingJoinHref(nextDemo.id), "_blank", "noopener,noreferrer")}
                     >
                       Join
                     </button>
