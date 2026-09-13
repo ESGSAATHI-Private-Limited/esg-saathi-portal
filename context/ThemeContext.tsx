@@ -40,6 +40,7 @@ function subscribe(onStoreChange: () => void) {
     media.removeEventListener("change", onStoreChange);
   };
 }
+//Lavi is king
 
 function getServerSnapshot(): Theme {
   return "light";
