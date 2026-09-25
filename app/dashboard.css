@@ -11645,3 +11645,25 @@
     }
   }
 }
+
+.impersonation-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  padding: 0.55rem 1.1rem;
+  background: #0f3d32;
+  color: #ecfdf5;
+  font-size: 0.8125rem;
+  flex-shrink: 0;
+  z-index: 120;
+}
+
+.impersonation-banner p {
+  margin: 0;
+}
+
+.impersonation-banner strong {
+  font-weight: 650;
+}

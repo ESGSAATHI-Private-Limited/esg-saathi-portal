@@ -7,12 +7,16 @@ import { useToast } from "@/modules/dashboard/components/ToastProvider";
 import { useConfirm } from "@/modules/dashboard/components/ConfirmProvider";
 import {
   ADMIN_CONTACT_PAGE_SIZE,
+  CONTACT_TAGS,
+  getAdminPulse,
   listAdminContacts,
   listAdminMeetings,
   listAdminWaitlist,
   listPendingAdminUsers,
   sendWaitlistUpdate,
+  updateAdminContact,
   type AdminContact,
+  type AdminPulse,
   type AdminWaitlistEntry,
   type DemoMeeting,
 } from "@/modules/admin/api/adminApi";
@@ -45,17 +49,39 @@ function readInitialDashboard() {
   };
 }
 
+function slaOverdue(contact: AdminContact) {
+  if (contact.replied) return false;
+  const created = new Date(contact.createdAt).getTime();
+  return Number.isFinite(created) && Date.now() - created > 24 * 60 * 60 * 1000;
+}
+
 function InboxRow({
   contact,
   expanded,
   onToggle,
   onReply,
+  onUpdated,
 }: {
   contact: AdminContact;
   expanded: boolean;
   onToggle: () => void;
   onReply: () => void;
+  onUpdated: (next: AdminContact) => void;
 }) {
+  const [linkEmail, setLinkEmail] = useState(contact.email);
+  const [saving, setSaving] = useState(false);
+
+  async function patch(payload: Parameters<typeof updateAdminContact>[1]) {
+    setSaving(true);
+    try {
+      onUpdated(await updateAdminContact(contact.id, payload));
+    } catch {
+      /* keep previous contact */
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <article
       className={`admin-list__row${expanded ? " is-open" : ""}${contact.replied ? "" : " is-unread"}`}
@@ -69,6 +95,12 @@ function InboxRow({
           </div>
           <p className="admin-list__preview">{expanded ? contact.email : contact.message}</p>
           {expanded ? <p className="admin-list__body">{contact.message}</p> : null}
+          <p className="admin-quiet" style={{ margin: "0.35rem 0 0" }}>
+            {contact.tag ?? "Untagged"}
+            {slaOverdue(contact) ? " · SLA overdue" : ""}
+            {contact.assignedAdminId ? " · Assigned" : ""}
+            {contact.linkedUserId ? " · Linked user" : ""}
+          </p>
         </div>
         <span className="admin-list__time">{formatContactDate(contact.createdAt)}</span>
       </button>
@@ -77,6 +109,46 @@ function InboxRow({
           {contact.replied ? "Replied" : "Reply"}
         </button>
       </div>
+      {expanded ? (
+        <div className="admin-crm">
+          <select
+            className="dash-input"
+            value={contact.tag ?? ""}
+            disabled={saving}
+            onChange={(e) => void patch({ tag: e.target.value || null })}
+          >
+            <option value="">Tag</option>
+            {CONTACT_TAGS.map((tag) => (
+              <option key={tag.id} value={tag.id}>
+                {tag.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            disabled={saving || Boolean(contact.assignedAdminId)}
+            onClick={() => void patch({ assignToMe: true })}
+          >
+            {contact.assignedAdminId ? "Assigned" : "Assign me"}
+          </button>
+          <input
+            type="email"
+            className="dash-input"
+            value={linkEmail}
+            onChange={(e) => setLinkEmail(e.target.value)}
+            placeholder="Link user email"
+          />
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            disabled={saving || !linkEmail.trim()}
+            onClick={() => void patch({ linkedUserEmail: linkEmail.trim() })}
+          >
+            Link user
+          </button>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -120,7 +192,9 @@ export default function AdminDashboardView({
   const hasInitialCache = initial.contacts !== null && initial.waitlist !== null;
 
   const [contacts, setContacts] = useState<AdminContact[]>(initial.contacts?.contacts ?? []);
-  const [waitlist, setWaitlist] = useState<AdminWaitlistEntry[]>(initial.waitlist ?? []);
+  const [waitlist, setWaitlist] = useState<AdminWaitlistEntry[]>(initial.waitlist?.entries ?? []);
+  const [waitlistTotal, setWaitlistTotal] = useState(initial.waitlist?.totalElements ?? 0);
+  const [pulse, setPulse] = useState<AdminPulse | null>(null);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(initial.contacts?.hasMore ?? true);
   const [totalContacts, setTotalContacts] = useState(initial.contacts?.totalContacts ?? 0);
@@ -163,9 +237,10 @@ export default function AdminDashboardView({
     [],
   );
 
-  const applyWaitlist = useCallback((entries: AdminWaitlistEntry[]) => {
+  const applyWaitlist = useCallback((entries: AdminWaitlistEntry[], total: number) => {
     setWaitlist(entries);
-    writeAdminWaitlistCache(entries);
+    setWaitlistTotal(total);
+    writeAdminWaitlistCache({ entries, totalElements: total });
   }, []);
 
   const load = useCallback(
@@ -175,7 +250,7 @@ export default function AdminDashboardView({
 
       if (!options?.skipCache && cachedContacts && cachedWaitlist) {
         persistContactsState(cachedContacts.contacts, 0, cachedContacts.hasMore, cachedContacts.totalContacts);
-        applyWaitlist(cachedWaitlist);
+        applyWaitlist(cachedWaitlist.entries, cachedWaitlist.totalElements);
         if (!options?.silent) {
           setLoading(false);
         }
@@ -189,16 +264,18 @@ export default function AdminDashboardView({
       }
 
       try {
-        const [cData, wData, pending, scheduled] = await Promise.all([
+        const [cData, wData, pending, scheduled, pulseData] = await Promise.all([
           listAdminContacts(0),
           listAdminWaitlist(),
           listPendingAdminUsers(0, 1).catch(() => null),
           listAdminMeetings("SCHEDULED", 0, 100).catch(() => null),
+          getAdminPulse().catch(() => null),
         ]);
         persistContactsState(cData.content, 0, !cData.last, cData.totalElements);
-        applyWaitlist(wData);
+        applyWaitlist(wData.content ?? [], wData.totalElements ?? 0);
         setPendingApprovals(pending?.totalElements ?? 0);
         setNextDemo(pickNextUpcomingDemo(scheduled?.content ?? []));
+        if (pulseData) setPulse(pulseData);
       } catch (err) {
         if (!options?.silent) {
           toast.error(err instanceof Error ? err.message : "Failed to load dashboard");
@@ -264,6 +341,10 @@ export default function AdminDashboardView({
     );
   }
 
+  function handleContactUpdated(next: AdminContact) {
+    setContacts((prev) => prev.map((c) => (c.id === next.id ? next : c)));
+  }
+
   function handleReplied(id: number) {
     setContacts((prev) => {
       const next = prev.map((c) => (c.id === id ? { ...c, replied: true } : c));
@@ -299,7 +380,7 @@ export default function AdminDashboardView({
       return;
     }
 
-    const recipientCount = waitlist.length;
+    const recipientCount = waitlistTotal || waitlist.length;
     const ok = await confirm({
       title: "Send waitlist update?",
       description: (
@@ -319,7 +400,7 @@ export default function AdminDashboardView({
       setNotifyMessage("");
       setWaitlistOpen(false);
       toast.success(
-        `Update sent to ${result.count ?? waitlist.length} subscriber${(result.count ?? waitlist.length) !== 1 ? "s" : ""}`,
+        `Update sent to ${result.count ?? waitlistTotal} subscriber${(result.count ?? waitlistTotal) !== 1 ? "s" : ""}`,
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send update");
@@ -372,26 +453,32 @@ export default function AdminDashboardView({
         <GlanceStat
           label="Unreplied"
           value={loading && contacts.length === 0 ? "…" : String(pendingCount)}
-          hint={totalContacts ? `${totalContacts} total` : undefined}
+          hint={pulse?.overdueInbox ? `${pulse.overdueInbox} past 24h SLA` : totalContacts ? `${totalContacts} total` : undefined}
           onClick={() => setInboxFilter("open")}
         />
         <GlanceStat
           label="Approvals"
           value={String(pendingApprovals)}
-          hint="Awaiting review"
+          hint={pulse?.pendingAfterDemo ? `${pulse.pendingAfterDemo} after demo` : "Awaiting review"}
           onClick={() => onNavigateView?.("pending-users")}
         />
         <GlanceStat
           label="Waitlist"
-          value={String(waitlist.length)}
+          value={String(waitlistTotal || waitlist.length)}
           hint="Subscribers"
           onClick={focusWaitlist}
         />
         <GlanceStat
-          label="Next demo"
-          value={nextDemo ? formatClock(nextDemo.startsAt) : "—"}
-          hint={nextDemo ? relativeWhen(nextDemo.startsAt) : "None scheduled"}
-          onClick={() => onNavigateView?.("meetings")}
+          label="Platform"
+          value={pulse ? `${pulse.dbLatencyMs}/${pulse.redisLatencyMs} ms` : nextDemo ? formatClock(nextDemo.startsAt) : "—"}
+          hint={
+            pulse
+              ? `${pulse.tone === "red" ? "Incident" : pulse.tone === "amber" ? "Watch" : "Healthy"} · DB/Redis`
+              : nextDemo
+                ? relativeWhen(nextDemo.startsAt)
+                : "Health"
+          }
+          onClick={() => onNavigateView?.("health")}
         />
       </div>
 
@@ -446,6 +533,7 @@ export default function AdminDashboardView({
                   expanded={expandedIds.has(c.id)}
                   onToggle={() => toggleExpanded(c.id)}
                   onReply={() => setReplyTarget(c)}
+                  onUpdated={handleContactUpdated}
                 />
               ))}
             </div>
@@ -518,6 +606,29 @@ export default function AdminDashboardView({
             )}
           </AdminSurface>
 
+          {pulse ? (
+            <AdminSurface padded>
+              <div className="admin-rail-head">
+                <div>
+                  <p className="admin-rail-head__title">Health & Redis</p>
+                  <p className="admin-quiet">
+                    {pulse.tone === "red" ? "Incident" : pulse.tone === "amber" ? "Watch" : "Healthy"} · {pulse.environment}
+                  </p>
+                </div>
+                <button type="button" className="btn-ghost btn-sm" onClick={() => onNavigateView?.("health")}>
+                  Open
+                </button>
+              </div>
+              <p className="admin-quiet" style={{ margin: "0.6rem 0 0" }}>
+                DB {pulse.dbLatencyMs} ms · Redis {pulse.redisLatencyMs} ms · heap {pulse.heapUsedPct}% ·{" "}
+                {pulse.traffic.slowRequests} slow / {pulse.traffic.totalRequests} req this hour
+                {pulse.lastCronAt
+                  ? ` · last cron ${new Date(pulse.lastCronAt).toLocaleTimeString(undefined, { timeStyle: "short" })}`
+                  : ""}
+              </p>
+            </AdminSurface>
+          ) : null}
+
           <div ref={waitlistRef}>
             <AdminSurface padded>
               <div className="admin-form">
@@ -525,7 +636,7 @@ export default function AdminDashboardView({
                   <div>
                     <p className="admin-rail-head__title">Waitlist</p>
                     <p className="admin-quiet">
-                      {waitlist.length} subscriber{waitlist.length !== 1 ? "s" : ""}
+                      {waitlistTotal || waitlist.length} subscriber{(waitlistTotal || waitlist.length) !== 1 ? "s" : ""}
                     </p>
                   </div>
                   <button
@@ -568,7 +679,7 @@ export default function AdminDashboardView({
                       type="button"
                       className="btn-primary btn-sm"
                       style={{ alignSelf: "flex-start" }}
-                      disabled={sendingNotify || !notifySubject.trim() || !notifyMessage.trim() || waitlist.length === 0}
+                      disabled={sendingNotify || !notifySubject.trim() || !notifyMessage.trim() || waitlistTotal === 0}
                       onClick={() => void sendWaitlistNotification()}
                     >
                       {sendingNotify ? "Sending…" : "Send update"}

@@ -5,6 +5,7 @@ import {
   ADMIN_ROLE_LABELS,
   approveAdminUser,
   completeAdminMeeting,
+  impersonateAdminUser,
   listAdminMeetings,
   listPendingAdminUsers,
   rejectAdminUser,
@@ -256,6 +257,26 @@ export default function AdminPendingUsersView() {
                               },
                             ]
                           : []),
+                        {
+                          id: "open",
+                          label: "Open as user",
+                          onClick: () => {
+                            void (async () => {
+                              const ok = await confirm({
+                                title: `Open as ${u.name}?`,
+                                description: `Pending accounts can be opened for 30 minutes without granting them login.`,
+                                confirmLabel: "Open workspace",
+                              });
+                              if (!ok) return;
+                              try {
+                                await impersonateAdminUser(u.id);
+                                window.location.assign("/user/dashboard");
+                              } catch (ex: unknown) {
+                                setError(ex instanceof Error ? ex.message : "Could not open workspace");
+                              }
+                            })();
+                          },
+                        },
                         {
                           id: "approve",
                           label: "Approve",

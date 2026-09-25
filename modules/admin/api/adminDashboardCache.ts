@@ -1,12 +1,17 @@
 import type { AdminContact, AdminWaitlistEntry } from "@/modules/admin/api/adminApi";
 
-const CONTACTS_PREFIX = "admin_contacts_v1_";
-const WAITLIST_KEY = "admin_waitlist_v1";
+const CONTACTS_PREFIX = "admin_contacts_v2_";
+const WAITLIST_KEY = "admin_waitlist_v2";
 
 export type AdminContactsCacheEntry = {
   contacts: AdminContact[];
   hasMore: boolean;
   totalContacts: number;
+};
+
+export type AdminWaitlistCacheEntry = {
+  entries: AdminWaitlistEntry[];
+  totalElements: number;
 };
 
 export function adminContactsCacheKey(page: number) {
@@ -31,19 +36,19 @@ export function writeAdminContactsCache(page: number, data: AdminContactsCacheEn
   }
 }
 
-export function readAdminWaitlistCache(): AdminWaitlistEntry[] | null {
+export function readAdminWaitlistCache(): AdminWaitlistCacheEntry | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(WAITLIST_KEY);
-    return raw ? (JSON.parse(raw) as AdminWaitlistEntry[]) : null;
+    return raw ? (JSON.parse(raw) as AdminWaitlistCacheEntry) : null;
   } catch {
     return null;
   }
 }
 
-export function writeAdminWaitlistCache(waitlist: AdminWaitlistEntry[]) {
+export function writeAdminWaitlistCache(data: AdminWaitlistCacheEntry) {
   try {
-    sessionStorage.setItem(WAITLIST_KEY, JSON.stringify(waitlist));
+    sessionStorage.setItem(WAITLIST_KEY, JSON.stringify(data));
   } catch {
     /* quota */
   }
@@ -55,7 +60,9 @@ export function invalidateAdminDashboardCache() {
     const keys: string[] = [];
     for (let i = 0; i < sessionStorage.length; i++) {
       const k = sessionStorage.key(i);
-      if (k?.startsWith(CONTACTS_PREFIX) || k === WAITLIST_KEY) keys.push(k);
+      if (k?.startsWith(CONTACTS_PREFIX) || k === WAITLIST_KEY || k?.startsWith("admin_contacts_v1") || k === "admin_waitlist_v1") {
+        keys.push(k);
+      }
     }
     keys.forEach((k) => sessionStorage.removeItem(k));
   } catch {

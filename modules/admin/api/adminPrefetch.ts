@@ -37,7 +37,10 @@ async function warmDashboard() {
       hasMore: !contacts.last,
       totalContacts: contacts.totalElements,
     });
-    writeAdminWaitlistCache(waitlist);
+    writeAdminWaitlistCache({
+      entries: waitlist.content,
+      totalElements: waitlist.totalElements,
+    });
   } catch {
     /* best-effort */
   }

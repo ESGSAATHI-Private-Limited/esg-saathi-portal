@@ -1,5 +1,7 @@
 import { apiFetch } from "@/modules/platform/api/client";
 
+export type AdminContactTag = "DEMO" | "PRICING" | "BRSR" | "SUPPORT" | "OTHER";
+
 export type AdminContact = {
   id: number;
   name: string;
@@ -7,6 +9,10 @@ export type AdminContact = {
   subject: string;
   message: string;
   replied: boolean;
+  tag?: string | null;
+  assignedAdminId?: string | null;
+  linkedUserId?: string | null;
+  linkedMeetingId?: string | null;
   createdAt: string;
 };
 
@@ -23,16 +29,54 @@ export type AdminContactPage = {
   totalElements: number;
 };
 
-export const ADMIN_CONTACT_PAGE_SIZE = 10;
+export type AdminWaitlistPage = {
+  content: AdminWaitlistEntry[];
+  last: boolean;
+  number: number;
+  totalElements: number;
+  totalPages: number;
+};
 
-export function listAdminContacts(page: number, size = ADMIN_CONTACT_PAGE_SIZE) {
-  return apiFetch<AdminContactPage>(
-    `/api/admin/contact-info?page=${page}&size=${size}`,
-  );
+export const ADMIN_CONTACT_PAGE_SIZE = 10;
+export const CONTACT_TAGS: { id: AdminContactTag; label: string }[] = [
+  { id: "DEMO", label: "Demo" },
+  { id: "PRICING", label: "Pricing" },
+  { id: "BRSR", label: "BRSR help" },
+  { id: "SUPPORT", label: "Support" },
+  { id: "OTHER", label: "Other" },
+];
+
+export function listAdminContacts(
+  page: number,
+  size = ADMIN_CONTACT_PAGE_SIZE,
+  options?: { replied?: boolean; tag?: string; q?: string },
+) {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (options?.replied != null) params.set("replied", String(options.replied));
+  if (options?.tag) params.set("tag", options.tag);
+  if (options?.q) params.set("q", options.q);
+  return apiFetch<AdminContactPage>(`/api/admin/contact-info?${params}`);
 }
 
-export function listAdminWaitlist() {
-  return apiFetch<AdminWaitlistEntry[]>("/api/admin/waitlist-info");
+export function listAdminWaitlist(page = 0, size = 50, q?: string) {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (q) params.set("q", q);
+  return apiFetch<AdminWaitlistPage>(`/api/admin/waitlist-info?${params}`);
+}
+
+export function updateAdminContact(
+  contactId: number,
+  payload: {
+    tag?: string | null;
+    assignToMe?: boolean;
+    linkedUserEmail?: string;
+    linkedMeetingId?: string;
+  },
+) {
+  return apiFetch<AdminContact>(`/api/admin/contacts/${contactId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function sendAdminContactReply(payload: {
@@ -267,4 +311,154 @@ export function completeAdminMeeting(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function impersonateAdminUser(userId: string) {
+  return apiFetch<{ redirect: string; email: string; role: string }>(
+    `/api/admin/users/${encodeURIComponent(userId)}/impersonate`,
+    { method: "POST" },
+  );
+}
+
+export function stopImpersonation() {
+  return apiFetch<{ redirect: string }>("/api/auth/stop-impersonation", { method: "POST" });
+}
+
+export type AdminPulse = {
+  healthy: boolean;
+  tone: "green" | "amber" | "red" | string;
+  environment: string;
+  hostName: string;
+  dbUp: boolean;
+  dbLatencyMs: number;
+  redisUp: boolean;
+  redisLatencyMs: number;
+  heapUsedPct: number;
+  traffic: {
+    totalRequests: number;
+    serverErrors: number;
+    clientErrors: number;
+    slowRequests: number;
+    verySlowRequests: number;
+    avgLatencyMs: number;
+    maxLatencyMs: number;
+    uniqueIps: number;
+  };
+  platform: {
+    reportsSavedLastHour: number;
+    lighthouseLastHour: number;
+    brsrLastHour: number;
+    calculatorReportsLastHour: number;
+    pendingUsers: number;
+    uniqueIps?: number;
+  };
+  lastCronAt: string | null;
+  lastCronHealthy: boolean | null;
+  overdueInbox: number;
+  pendingAfterDemo: number;
+  trend: AdminHealthPoint[];
+};
+
+export type AdminHealthPoint = {
+  id: string;
+  reportedAt: string;
+  healthy: boolean;
+  dbUp: boolean | null;
+  dbLatencyMs: number | null;
+  redisUp: boolean | null;
+  redisLatencyMs: number | null;
+  heapUsedPct: number | null;
+  totalRequests: number | null;
+  serverErrors: number | null;
+  clientErrors: number | null;
+  slowRequests: number | null;
+  avgLatencyMs: number | null;
+  uniqueIps: number | null;
+};
+
+export type AdminPipeline = {
+  scheduled: number;
+  overdue: number;
+  completed: number;
+  cancelled: number;
+  noShow: number;
+  approved: number;
+  rejected: number;
+  deferred: number;
+  stillPendingAfterDemo: number;
+  avgHoursToApprove: number | null;
+  pendingAfterDemo: {
+    meetingId: string;
+    userId: string;
+    userName: string;
+    userEmail: string;
+    completedAt: string;
+  }[];
+};
+
+export type AdminUsageRow = {
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  accountStatus: string;
+  lastLoginAt: string | null;
+  lastActivityAt: string | null;
+  lighthouse: number;
+  brsr: number;
+  isf: number;
+  scope3: number;
+  workforce: number;
+  governance: number;
+};
+
+export type AdminUsagePage = {
+  content: AdminUsageRow[];
+  number: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+};
+
+export type AdminAuditItem = {
+  id: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  detail: string | null;
+  createdAt: string;
+};
+
+export type AdminAuditPage = {
+  content: AdminAuditItem[];
+  number: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+};
+
+export function getAdminPulse() {
+  return apiFetch<AdminPulse>("/api/admin/ops/pulse");
+}
+
+export function getAdminHealth() {
+  return apiFetch<{ live: AdminPulse; history: AdminHealthPoint[] }>("/api/admin/ops/health");
+}
+
+export function getAdminPipeline() {
+  return apiFetch<AdminPipeline>("/api/admin/ops/pipeline");
+}
+
+export function listAdminUsage(page: number, q?: string, size = 20) {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (q) params.set("q", q);
+  return apiFetch<AdminUsagePage>(`/api/admin/ops/usage?${params}`);
+}
+
+export function listAdminAudit(page: number, size = 40) {
+  return apiFetch<AdminAuditPage>(`/api/admin/ops/audit?page=${page}&size=${size}`);
 }

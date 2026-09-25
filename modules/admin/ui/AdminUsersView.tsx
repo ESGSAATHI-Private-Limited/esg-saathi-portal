@@ -5,12 +5,15 @@ import {
   ADMIN_ROLE_LABELS,
   ADMIN_USER_COLUMNS,
   ADMIN_VIEW_TO_ROLE,
+  impersonateAdminUser,
   listAdminUsers,
   type AdminUserListItem,
   type AdminUserRole,
 } from "@/modules/admin/api/adminApi";
 import { readAdminUsersCache, writeAdminUsersCache } from "@/modules/admin/api/adminUsersCache";
 import { useToastOnValue } from "@/modules/dashboard/hooks/useToastOnValue";
+import { useConfirm } from "@/modules/dashboard/components/ConfirmProvider";
+import { useToast } from "@/modules/dashboard/components/ToastProvider";
 import { AdminEmpty, AdminPage, AdminSegmented, AdminSurface } from "@/modules/admin/ui/AdminChrome";
 
 const ROLE_TABS: { view: string; role: AdminUserRole; label: string }[] = [
@@ -51,8 +54,28 @@ export default function AdminUsersView({ view, onNavigateView }: AdminUsersViewP
   const [loading, setLoading] = useState(() => readInitialCache(role) === null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [actingId, setActingId] = useState<string | null>(null);
+  const confirm = useConfirm();
+  const toast = useToast();
 
   useToastOnValue(error, "error");
+
+  async function openAsUser(user: AdminUserListItem) {
+    const ok = await confirm({
+      title: `Open as ${user.name}?`,
+      description: `You will see ${user.email}'s workspace for 30 minutes.`,
+      confirmLabel: "Open workspace",
+    });
+    if (!ok) return;
+    setActingId(user.id);
+    try {
+      await impersonateAdminUser(user.id);
+      window.location.assign("/user/dashboard");
+    } catch (ex: unknown) {
+      toast.error(ex instanceof Error ? ex.message : "Could not open workspace");
+      setActingId(null);
+    }
+  }
 
   const applyPageData = useCallback(
     (targetPage: number, content: AdminUserListItem[], tp: number, total: number) => {
@@ -173,6 +196,7 @@ export default function AdminUsersView({ view, onNavigateView }: AdminUsersViewP
                   ))}
                   <th>Status</th>
                   <th>Joined</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -196,6 +220,16 @@ export default function AdminUsersView({ view, onNavigateView }: AdminUsersViewP
                       {u.createdAt
                         ? new Date(u.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })
                         : "—"}
+                    </td>
+                    <td data-label="Open">
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        disabled={actingId === u.id}
+                        onClick={() => void openAsUser(u)}
+                      >
+                        Open as user
+                      </button>
                     </td>
                   </tr>
                 ))}

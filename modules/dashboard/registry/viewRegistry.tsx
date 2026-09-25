@@ -10,6 +10,9 @@ const AdminAnalyticsView = dynamic(() => import("@/modules/admin/ui/AdminAnalyti
 const AdminUsersView = dynamic(() => import("@/modules/admin/ui/AdminUsersView"));
 const AdminPendingUsersView = dynamic(() => import("@/modules/admin/ui/AdminPendingUsersView"));
 const AdminMeetingsView = dynamic(() => import("@/modules/admin/ui/AdminMeetingsView"));
+const AdminHealthView = dynamic(() => import("@/modules/admin/ui/AdminHealthView"));
+const AdminAuditView = dynamic(() => import("@/modules/admin/ui/AdminAuditView"));
+const AdminUsageView = dynamic(() => import("@/modules/admin/ui/AdminUsageView"));
 const ProfileView = dynamic(() => import("@/modules/account/ui/ProfileView"));
 const ClientsView = dynamic(() => import("@/modules/clients/ui/ClientsView"));
 const AssessmentView = dynamic(() => import("@/modules/lighthouse/ui/AssessmentView"));
@@ -53,6 +56,9 @@ export function resolveDashboardView(
   if (view === "analytics" && role === "admin") return <AdminAnalyticsView key="admin-analytics" />;
   if (view === "pending-users" && role === "admin") return <AdminPendingUsersView key="pending-users" />;
   if (view === "meetings" && role === "admin") return <AdminMeetingsView key="meetings" />;
+  if (view === "health" && role === "admin") return <AdminHealthView key="health" />;
+  if (view === "audit" && role === "admin") return <AdminAuditView key="audit" />;
+  if (view === "usage" && role === "admin") return <AdminUsageView key="usage" />;
   if (
     role === "admin" &&
     (view === "users" || view === "msmes" || view === "cas" || view === "css" || view === "esgs" || view === "auditors")

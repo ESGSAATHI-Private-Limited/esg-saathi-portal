@@ -11,6 +11,8 @@ type JwtPayload = {
   lastName?: string;
   role?: string;
   exp?: number;
+  impersonatorId?: string;
+  impersonatorEmail?: string;
 };
 
 /** Decode Spring JWT from the HttpOnly cookie (signature verified by the API). */
@@ -40,6 +42,8 @@ export function parseAuthToken(token: string | null | undefined): AuthUser | nul
       lastName,
       name: formatDisplayName({ firstName, lastName, email }),
       role: normalizeRole(decoded.role),
+      impersonating: Boolean(decoded.impersonatorId),
+      impersonatorEmail: decoded.impersonatorEmail,
     };
   } catch {
     return null;

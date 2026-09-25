@@ -24,6 +24,8 @@ export interface AuthUser {
   firstName?: string;
   lastName?: string;
   role: string;
+  impersonating?: boolean;
+  impersonatorEmail?: string;
 }
 
 /** Shape returned by login / signup / refresh endpoints and `/me`. */
@@ -36,6 +38,8 @@ export type AuthSessionPayload = {
   firstName?: string;
   lastName?: string;
   role?: string;
+  impersonating?: boolean;
+  impersonatorEmail?: string;
 };
 
 function userFromSessionPayload(data: AuthSessionPayload): AuthUser | null {
@@ -52,6 +56,8 @@ function userFromSessionPayload(data: AuthSessionPayload): AuthUser | null {
     lastName,
     name: formatDisplayName({ ...data, firstName, lastName }),
     role: normalizeRole(String(data.role)),
+    impersonating: Boolean(data.impersonating),
+    impersonatorEmail: data.impersonatorEmail,
   };
 }
 

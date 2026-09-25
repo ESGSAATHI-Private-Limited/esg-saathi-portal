@@ -774,3 +774,17 @@
     margin-bottom: 0.15rem;
   }
 }
+
+.admin-crm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  grid-column: 1 / -1;
+  padding: 0 0.9rem 0.8rem;
+}
+
+.admin-crm .dash-input {
+  min-width: 8rem;
+  flex: 1 1 8rem;
+}

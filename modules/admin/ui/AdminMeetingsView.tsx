@@ -6,6 +6,7 @@ import {
   cancelAdminMeeting,
   completeAdminMeeting,
   disconnectGoogleCalendar,
+  getAdminPipeline,
   getGoogleCalendarConnectUrl,
   getGoogleCalendarStatus,
   listAdminMeetings,
@@ -16,6 +17,7 @@ import {
   type DemoMeeting,
   type GoogleCalendarStatus,
   type MeetingDecision,
+  type AdminPipeline,
 } from "@/modules/admin/api/adminApi";
 import { useToast } from "@/modules/dashboard/components/ToastProvider";
 import { useConfirm } from "@/modules/dashboard/components/ConfirmProvider";
@@ -44,6 +46,7 @@ export default function AdminMeetingsView() {
   const [rescheduleMeeting, setRescheduleMeeting] = useState<DemoMeeting | null>(null);
   const [completeMeeting, setCompleteMeeting] = useState<DemoMeeting | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pipeline, setPipeline] = useState<AdminPipeline | null>(null);
 
   useToastOnValue(error, "error");
 
@@ -82,15 +85,24 @@ export default function AdminMeetingsView() {
     }
   }, []);
 
+  const loadPipeline = useCallback(async () => {
+    try {
+      setPipeline(await getAdminPipeline());
+    } catch {
+      setPipeline(null);
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadPending(), loadBoard()]);
-  }, [loadPending, loadBoard]);
+    await Promise.all([loadPending(), loadBoard(), loadPipeline()]);
+  }, [loadPending, loadBoard, loadPipeline]);
 
   useEffect(() => {
     void loadCalendar();
     void loadPending();
     void loadBoard();
-  }, [loadCalendar, loadPending, loadBoard]);
+    void loadPipeline();
+  }, [loadCalendar, loadPending, loadBoard, loadPipeline]);
 
   useEffect(() => {
     const flag = searchParams.get("google");
@@ -255,6 +267,60 @@ export default function AdminMeetingsView() {
         </>
       }
     >
+      {pipeline ? (
+        <>
+          <div className="admin-kpis">
+            <div className="admin-kpi">
+              <p className="admin-kpi__label">Scheduled</p>
+              <p className="admin-kpi__value">{pipeline.scheduled}</p>
+              <p className="admin-kpi__hint">{pipeline.overdue} overdue</p>
+            </div>
+            <div className="admin-kpi">
+              <p className="admin-kpi__label">Completed</p>
+              <p className="admin-kpi__value">{pipeline.completed}</p>
+              <p className="admin-kpi__hint">{pipeline.deferred} deferred</p>
+            </div>
+            <div className="admin-kpi">
+              <p className="admin-kpi__label">Decided</p>
+              <p className="admin-kpi__value">{pipeline.approved}/{pipeline.rejected}</p>
+              <p className="admin-kpi__hint">Approved / rejected</p>
+            </div>
+            <div className="admin-kpi">
+              <p className="admin-kpi__label">Still pending</p>
+              <p className="admin-kpi__value">{pipeline.stillPendingAfterDemo}</p>
+              <p className="admin-kpi__hint">
+                {pipeline.avgHoursToApprove != null
+                  ? `${pipeline.avgHoursToApprove.toFixed(1)}h to approve`
+                  : "After demo"}
+              </p>
+            </div>
+          </div>
+          {pipeline.pendingAfterDemo.length > 0 ? (
+            <AdminSurface padded>
+              <p className="admin-rail-head__title">Demo done, still pending</p>
+              <p className="admin-quiet" style={{ margin: "0.25rem 0 0.7rem" }}>
+                These accounts finished a demo and still cannot log in.
+              </p>
+              <div className="admin-list">
+                {pipeline.pendingAfterDemo.map((item) => (
+                  <article key={item.meetingId} className="admin-list__row">
+                    <div className="admin-list__main" style={{ cursor: "default" }}>
+                      <span className="dash-status-dot dash-status-dot--ready" aria-hidden />
+                      <div>
+                        <div className="admin-list__who">
+                          <span className="admin-list__name">{item.userName}</span>
+                          <span className="admin-list__subject">{item.userEmail}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </AdminSurface>
+          ) : null}
+        </>
+      ) : null}
+
       <div className={`admin-meetings${selected ? " is-split" : ""}`}>
         <AdminSurface>
           <AdminMeetingWeekCalendar

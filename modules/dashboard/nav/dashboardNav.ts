@@ -114,7 +114,15 @@ const ADMIN_NAV: NavGroup[] = [
       { label: "Meetings", view: "meetings", icon: "calendar-event" },
       { label: "Approvals", view: "pending-users", icon: "user-check" },
       { label: "Users", view: "users", icon: "users" },
+      { label: "Usage", view: "usage", icon: "activity" },
       { label: "Analytics", view: "analytics", icon: "chart-bar" },
+    ],
+  },
+  {
+    section: "Ops",
+    items: [
+      { label: "Health", view: "health", icon: "heart-rate-monitor" },
+      { label: "Audit", view: "audit", icon: "list-details" },
     ],
   },
   ACCOUNT_GROUP,
@@ -181,6 +189,9 @@ const VIEW_DESCRIPTIONS: Record<string, string> = {
   analytics: "Users by status and role.",
   "pending-users": "Signups waiting for a demo and access decision.",
   meetings: "Week calendar for product demos.",
+  usage: "Product modules touched per account.",
+  health: "Live DB/Redis pulse and the last 24 hours of hourly snapshots.",
+  audit: "Who approved, scheduled, replied, or opened a workspace.",
   users: "Registered accounts by role.",
   msmes: "MSME users, name, sector, and sub-sector.",
   cas: "Chartered Accountants, name and ICAI member number.",
@@ -214,7 +225,7 @@ const VIEW_DESCRIPTIONS: Record<string, string> = {
 
 export function viewDescription(view: string, role?: string): string {
   if (view === "dashboard" && role === "admin") {
-    return "Unreplied mail, upcoming demo, and waitlist.";
+    return "Unreplied mail, platform pulse, and waitlist.";
   }
   if (view === "dashboard") {
     return VIEW_DESCRIPTIONS.dashboard;

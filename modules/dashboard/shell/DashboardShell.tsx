@@ -30,6 +30,7 @@ import {
   type ReportsRouteParams,
 } from "@/modules/dashboard/nav/workspaceRoutes";
 import { warmAdminCaches } from "@/modules/admin/api/adminPrefetch";
+import { stopImpersonation } from "@/modules/admin/api/adminApi";
 import { formatFiscalYearLabel, getCurrentFiscalYear } from "@/modules/platform/utils/fiscalYear";
 
 const SIDEBAR_EXPANDED = 286;
@@ -401,6 +402,7 @@ export default function DashboardShell({ initialView = "dashboard" }: { initialV
   const [activeView, setActiveView] = useState(safeInitial);
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [stoppingImpersonation, setStoppingImpersonation] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const drawerOpen = isMobile && mobileOpen;
 
@@ -469,8 +471,34 @@ export default function DashboardShell({ initialView = "dashboard" }: { initialV
   const showPageHeader = role !== "admin" && resolvedView !== "dashboard";
   const highlightView = navHighlightView(role, resolvedView);
 
+  async function returnToAdmin() {
+    setStoppingImpersonation(true);
+    try {
+      await stopImpersonation();
+      window.location.assign("/admin");
+    } catch {
+      setStoppingImpersonation(false);
+    }
+  }
+
   return (
     <div className={`dash-shell${isMobile ? " dash-shell--mobile" : ""}${role === "admin" ? " dash-shell--admin" : ""}`}>
+      {user?.impersonating ? (
+        <div className="impersonation-banner" role="status">
+          <p>
+            Viewing as <strong>{user.email}</strong>
+            {user.impersonatorEmail ? ` · signed in as ${user.impersonatorEmail}` : ""}. Session ends in 30 minutes.
+          </p>
+          <button
+            type="button"
+            className="btn-primary btn-sm"
+            disabled={stoppingImpersonation}
+            onClick={() => void returnToAdmin()}
+          >
+            {stoppingImpersonation ? "Returning…" : "Return to admin"}
+          </button>
+        </div>
+      ) : null}
       <Topbar
         title={topbarTitle}
         role={role}
