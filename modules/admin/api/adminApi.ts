@@ -58,10 +58,21 @@ export function listAdminContacts(
   return apiFetch<AdminContactPage>(`/api/admin/contact-info?${params}`);
 }
 
+export function normalizeWaitlistPage(
+  data: AdminWaitlistPage | AdminWaitlistEntry[] | null | undefined,
+): { entries: AdminWaitlistEntry[]; totalElements: number } {
+  if (!data) return { entries: [], totalElements: 0 };
+  if (Array.isArray(data)) {
+    return { entries: data, totalElements: data.length };
+  }
+  const entries = data.content ?? [];
+  return { entries, totalElements: data.totalElements ?? entries.length };
+}
+
 export function listAdminWaitlist(page = 0, size = 50, q?: string) {
   const params = new URLSearchParams({ page: String(page), size: String(size) });
   if (q) params.set("q", q);
-  return apiFetch<AdminWaitlistPage>(`/api/admin/waitlist-info?${params}`);
+  return apiFetch<AdminWaitlistPage | AdminWaitlistEntry[]>(`/api/admin/waitlist-info?${params}`);
 }
 
 export function updateAdminContact(

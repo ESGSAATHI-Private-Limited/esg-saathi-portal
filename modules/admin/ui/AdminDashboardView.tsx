@@ -13,6 +13,7 @@ import {
   listAdminMeetings,
   listAdminWaitlist,
   listPendingAdminUsers,
+  normalizeWaitlistPage,
   sendWaitlistUpdate,
   updateAdminContact,
   type AdminContact,
@@ -237,10 +238,12 @@ export default function AdminDashboardView({
     [],
   );
 
-  const applyWaitlist = useCallback((entries: AdminWaitlistEntry[], total: number) => {
-    setWaitlist(entries);
-    setWaitlistTotal(total);
-    writeAdminWaitlistCache({ entries, totalElements: total });
+  const applyWaitlist = useCallback((entries: AdminWaitlistEntry[] | undefined, total?: number) => {
+    const next = entries ?? [];
+    const nextTotal = total ?? next.length;
+    setWaitlist(next);
+    setWaitlistTotal(nextTotal);
+    writeAdminWaitlistCache({ entries: next, totalElements: nextTotal });
   }, []);
 
   const load = useCallback(
@@ -265,14 +268,19 @@ export default function AdminDashboardView({
 
       try {
         const [cData, wData, pending, scheduled, pulseData] = await Promise.all([
-          listAdminContacts(0),
-          listAdminWaitlist(),
+          listAdminContacts(0).catch(() => null),
+          listAdminWaitlist().catch(() => null),
           listPendingAdminUsers(0, 1).catch(() => null),
           listAdminMeetings("SCHEDULED", 0, 100).catch(() => null),
           getAdminPulse().catch(() => null),
         ]);
-        persistContactsState(cData.content, 0, !cData.last, cData.totalElements);
-        applyWaitlist(wData.content ?? [], wData.totalElements ?? 0);
+        if (cData) {
+          persistContactsState(cData.content ?? [], 0, !cData.last, cData.totalElements ?? 0);
+        }
+        if (wData) {
+          const waitlistPage = normalizeWaitlistPage(wData);
+          applyWaitlist(waitlistPage.entries, waitlistPage.totalElements);
+        }
         setPendingApprovals(pending?.totalElements ?? 0);
         setNextDemo(pickNextUpcomingDemo(scheduled?.content ?? []));
         if (pulseData) setPulse(pulseData);

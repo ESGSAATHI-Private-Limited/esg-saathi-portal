@@ -4,6 +4,7 @@ import {
   listAdminContacts,
   listAdminUsers,
   listAdminWaitlist,
+  normalizeWaitlistPage,
   type AdminUserRole,
 } from "@/modules/admin/api/adminApi";
 import { writeAdminAnalyticsCache, readAdminAnalyticsCache } from "@/modules/admin/api/adminAnalyticsCache";
@@ -29,18 +30,23 @@ async function warmAnalytics() {
 async function warmDashboard() {
   try {
     const [contacts, waitlist] = await Promise.all([
-      listAdminContacts(0),
-      listAdminWaitlist(),
+      listAdminContacts(0).catch(() => null),
+      listAdminWaitlist().catch(() => null),
     ]);
-    writeAdminContactsCache(0, {
-      contacts: contacts.content,
-      hasMore: !contacts.last,
-      totalContacts: contacts.totalElements,
-    });
-    writeAdminWaitlistCache({
-      entries: waitlist.content,
-      totalElements: waitlist.totalElements,
-    });
+    if (contacts) {
+      writeAdminContactsCache(0, {
+        contacts: contacts.content ?? [],
+        hasMore: !contacts.last,
+        totalContacts: contacts.totalElements ?? 0,
+      });
+    }
+    if (waitlist) {
+      const waitlistPage = normalizeWaitlistPage(waitlist);
+      writeAdminWaitlistCache({
+        entries: waitlistPage.entries,
+        totalElements: waitlistPage.totalElements,
+      });
+    }
   } catch {
     /* best-effort */
   }
