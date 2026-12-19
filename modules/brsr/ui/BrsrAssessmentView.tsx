@@ -21,6 +21,7 @@ import { useToastOnValue } from "@/modules/dashboard/hooks/useToastOnValue";
 import { useConfirm } from "@/modules/dashboard/components/ConfirmProvider";
 import { getCurrentFiscalYear } from "@/modules/platform/utils/fiscalYear";
 import BrsrWorkspaceView from "@/modules/brsr/ui/BrsrWorkspaceView";
+import { encodeBrsrReportId } from "@/modules/brsr/domain/reportId";
 
 const CLIENT_PAGE_SIZE = 100;
 
@@ -285,9 +286,14 @@ export default function BrsrAssessmentView({
   if (activeAssessment) {
     return (
       <BrsrWorkspaceView
+        key={activeAssessment.id}
         assessment={activeAssessment}
         onOpenReport={() =>
-          onNavigateToReport?.("brsr", activeAssessment.id, { clientId: activeAssessment.clientId })
+          onNavigateToReport?.(
+            "brsr",
+            encodeBrsrReportId(activeAssessment.clientId, activeAssessment.fiscalYear),
+            { clientId: activeAssessment.clientId },
+          )
         }
       />
     );

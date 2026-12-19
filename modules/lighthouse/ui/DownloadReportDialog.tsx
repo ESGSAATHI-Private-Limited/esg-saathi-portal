@@ -10,11 +10,17 @@ export default function DownloadReportDialog({
   busy,
   onClose,
   onSelect,
+  description = "Choose a format for your Lighthouse ESG assessment report.",
+  pdfHint = "Professional PDF from your saved assessment (API data)",
+  xbrlHint = "Structured ESG facts (XML)",
 }: {
   open: boolean;
   busy?: boolean;
   onClose: () => void;
   onSelect: (format: DownloadFormat) => void;
+  description?: string;
+  pdfHint?: string;
+  xbrlHint?: string;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -50,7 +56,7 @@ export default function DownloadReportDialog({
           Download report
         </p>
         <p className="dash-modal__desc">
-          Choose a format for your Lighthouse ESG assessment report.
+          {description}
         </p>
 
         <div className="dash-modal__actions">
@@ -63,7 +69,7 @@ export default function DownloadReportDialog({
             <i className="ti ti-file-type-pdf" aria-hidden="true" />
             <span>
               <strong>Download as PDF</strong>
-              <small>Professional PDF from your saved assessment (API data)</small>
+              <small>{pdfHint}</small>
             </span>
           </button>
           <button
@@ -75,7 +81,7 @@ export default function DownloadReportDialog({
             <i className="ti ti-file-code" aria-hidden="true" />
             <span>
               <strong>Download as XBRL</strong>
-              <small>Structured ESG facts (XML)</small>
+              <small>{xbrlHint}</small>
             </span>
           </button>
         </div>

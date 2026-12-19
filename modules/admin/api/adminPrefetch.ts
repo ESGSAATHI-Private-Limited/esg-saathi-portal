@@ -85,8 +85,10 @@ export function warmAdminCaches(options?: { force?: boolean }) {
       tasks.push(warmDashboard());
     }
 
-    for (const role of Object.values(ADMIN_VIEW_TO_ROLE)) {
-      if (options?.force || !readAdminUsersCache(role, 0)) {
+    // Do not prefetch every role list on shell load — that is 5 extra admin APIs
+    // and stampedes Postgres when Inbox is already fetching pulse/meetings.
+    if (options?.force) {
+      for (const role of Object.values(ADMIN_VIEW_TO_ROLE)) {
         tasks.push(warmUsers(role));
       }
     }

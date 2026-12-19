@@ -1,7 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { BrsrAssessment } from "@/modules/brsr/api/brsrApi";
 import { brsrStatusLabel } from "@/modules/brsr/api/brsrApi";
+import { loadBrsrReport } from "@/modules/brsr/domain/loadBrsrSources";
+import type { BrsrReport } from "@/modules/brsr/domain/types";
+import { useAuth } from "@/modules/platform/auth/AuthContext";
+import { normalizeRole } from "@/modules/platform/rbac/roles";
 
 export default function BrsrWorkspaceView({
   assessment,
@@ -10,7 +15,37 @@ export default function BrsrWorkspaceView({
   assessment: BrsrAssessment;
   onOpenReport?: () => void;
 }) {
-  const pct = Math.round(assessment.completionPct);
+  const { user } = useAuth();
+  const role = normalizeRole(user?.role);
+  const [report, setReport] = useState<BrsrReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadBrsrReport({
+      role,
+      clientId: assessment.clientId,
+      fiscalYear: assessment.fiscalYear,
+    })
+      .then((next) => {
+        if (!cancelled) {
+          setReport(next);
+          setError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not build BRSR report");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [assessment.clientId, assessment.fiscalYear, role]);
+
+  const pct = report ? Math.round(report.scores.completenessPct) : Math.round(assessment.completionPct);
 
   return (
     <div className="workspace-stack">
@@ -26,8 +61,8 @@ export default function BrsrWorkspaceView({
             <span className="dash-badge">{brsrStatusLabel(assessment.status)}</span>
           </div>
           {onOpenReport && (
-            <button type="button" className="btn-ghost" style={{ padding: "8px 14px", fontSize: 12 }} onClick={onOpenReport}>
-              View in Reports
+            <button type="button" className="btn-primary" style={{ padding: "8px 14px", fontSize: 12 }} onClick={onOpenReport}>
+              View full report
             </button>
           )}
         </div>
@@ -35,7 +70,7 @@ export default function BrsrWorkspaceView({
 
       <div className="card card--elevated" style={{ padding: 16 }}>
         <p style={{ fontSize: 13, fontWeight: 600, color: "var(--color-text)", marginBottom: 12 }}>
-          Progress
+          Disclosure completeness
         </p>
         <div style={{ height: 8, borderRadius: 999, background: "var(--color-border)", overflow: "hidden" }}>
           <div
@@ -48,11 +83,14 @@ export default function BrsrWorkspaceView({
           />
         </div>
         <p style={{ fontSize: 12, color: "var(--color-text-muted)", marginTop: 8 }}>
-          {pct}% complete
+          {loading ? "Building report from Calculators and ESG Pillars…" : `${pct}% of mapped BRSR fields are disclosed`}
         </p>
+        {error && (
+          <p style={{ fontSize: 12, color: "var(--color-danger, #b91c1c)", marginTop: 8 }}>{error}</p>
+        )}
       </div>
 
-      {(assessment.eScore != null || assessment.sScore != null || assessment.gScore != null) && (
+      {report && (
         <div
           className="card card--elevated"
           style={{
@@ -63,26 +101,46 @@ export default function BrsrWorkspaceView({
           }}
         >
           {[
-            { label: "Environmental", value: assessment.eScore },
-            { label: "Social", value: assessment.sScore },
-            { label: "Governance", value: assessment.gScore },
+            { label: "Environmental", value: report.scores.pillarScores.E },
+            { label: "Social", value: report.scores.pillarScores.S },
+            { label: "Governance", value: report.scores.pillarScores.G },
+            { label: "Total score", value: report.scores.totalScore },
           ].map((item) => (
             <div key={item.label}>
               <p style={{ fontSize: 10, fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>
                 {item.label}
               </p>
               <p style={{ fontSize: 16, fontWeight: 700, color: "var(--color-text)", marginTop: 4 }}>
-                {item.value != null ? `${Math.round(item.value)}` : "-"}
+                {item.value.toFixed(1)}
               </p>
             </div>
           ))}
         </div>
       )}
 
+      {report && (
+        <div className="card card--elevated" style={{ padding: 16 }}>
+          <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>Source modules</p>
+          <div style={{ display: "grid", gap: 8 }}>
+            {report.sources.map((source) => (
+              <div key={source.key} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12 }}>
+                <span>
+                  {source.group} · {source.label}
+                </span>
+                <span style={{ color: source.available ? "var(--color-primary)" : "var(--color-text-muted)" }}>
+                  {source.available ? "Included" : "Pending"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="card" style={{ padding: 16, background: "var(--brand-tint-06)", borderColor: "rgba(0,108,73,0.15)" }}>
         <p style={{ fontSize: 12, color: "var(--color-text-muted)", lineHeight: 1.7 }}>
-          BRSR questionnaire workspace is being built. Assessment data is saved on the server,
-          you can return here to continue once the full filing flow is available.
+          This BRSR is generated from saved Calculators (ISF, Scope 3 GHG, Net Zero) and ESG Pillars
+          (Environmental, Workforce, Stakeholder & HR, Governance). Open the full report to review
+          Sections A–C and download PDF or XBRL.
         </p>
       </div>
     </div>

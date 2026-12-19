@@ -17,6 +17,7 @@ import {
 import LighthouseAssessmentListView from "@/modules/lighthouse/ui/LighthouseAssessmentListView";
 import AssessmentSummaryView from "@/modules/lighthouse/ui/AssessmentSummaryView";
 import BrsrAssessmentView from "@/modules/brsr/ui/BrsrAssessmentView";
+import MsmeBrsrReportPanel from "@/modules/brsr/ui/MsmeBrsrReportPanel";
 import PlaceholderView from "@/modules/dashboard/views/PlaceholderView";
 
 const BRSR_WORKSPACE_ROLES = new Set<RoleKey>([
@@ -55,25 +56,6 @@ function AssessmentTabButton({
     >
       {label}
     </button>
-  );
-}
-
-function MsmeBrsrPanel({ onNavigateView }: { onNavigateView?: (view: string) => void }) {
-  return (
-    <div className="card card--elevated assessment-brsr-notice">
-      <p className="assessment-brsr-notice__title">BRSR disclosure assessments</p>
-      <p className="assessment-brsr-notice__text">
-        BRSR reports are structured for regulatory disclosure and are usually prepared with your
-        CA, CS, or ESG consultant. Use Lighthouse for your self-assessment baseline in the meantime.
-      </p>
-      {onNavigateView && (
-        <div className="assessment-brsr-notice__actions">
-          <button type="button" className="btn-primary btn-sm" onClick={() => onNavigateView("reports")}>
-            View saved reports
-          </button>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -197,7 +179,10 @@ export default function AssessmentView({
 
         {tab === "brsr" &&
           (role === "msme" ? (
-            <MsmeBrsrPanel onNavigateView={onNavigateView} />
+            <MsmeBrsrReportPanel
+              onNavigateView={onNavigateView}
+              onNavigateToReport={onNavigateToReport}
+            />
           ) : BRSR_WORKSPACE_ROLES.has(role) ? (
             <BrsrAssessmentView
               embedded
@@ -207,7 +192,10 @@ export default function AssessmentView({
               onNavigateToAssessment={onNavigateToAssessment}
             />
           ) : (
-            <MsmeBrsrPanel onNavigateView={onNavigateView} />
+            <MsmeBrsrReportPanel
+              onNavigateView={onNavigateView}
+              onNavigateToReport={onNavigateToReport}
+            />
           ))}
       </div>
     </div>

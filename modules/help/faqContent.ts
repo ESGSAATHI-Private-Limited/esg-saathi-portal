@@ -117,7 +117,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: "reports",
     question: "Where are my saved reports?",
     answer:
-      "Open Reports from the sidebar. Use category filters for Lighthouse, BRSR, ISF Calculator, Scope 3 GHG, and Net Zero. Click a row to open the full report detail.",
+      "Open Reports from the sidebar. Use category filters for Lighthouse, BRSR, ISF Calculator, Scope 3 GHG, Net Zero, Workforce, Stakeholder & HR, and Governance. Click a row to open the full report detail. BRSR reports are generated from your saved Calculators and ESG Pillars.",
     keywords: ["reports hub", "history", "saved"],
   },
   {
@@ -125,7 +125,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: "reports",
     question: "Can I download or share a report?",
     answer:
-      "Lighthouse and several calculator reports support PDF export from the detail view. Use the download action on the open report. If export is unavailable for a report type, you can still review it online.",
+      "Lighthouse and BRSR reports support PDF and XBRL download from the detail view. Use Download report on the open report, then choose a format.",
     keywords: ["pdf", "export", "download"],
   },
   {
@@ -202,7 +202,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     roles: ["ca", "cs", "esg_consultant", "assurer_auditor"],
     question: "What is BRSR Filing in the workspace?",
     answer:
-      "BRSR Filing helps structure Business Responsibility and Sustainability Report workflows. Use it alongside Lighthouse and calculator outputs to prepare disclosures. Availability depends on your role and client engagement.",
+      "BRSR reports follow the SEBI format: Section A general disclosures, Section B management and process, and Section C principle-wise performance. ESGSaathi builds the report from Calculators and ESG Pillars. Open Reports → BRSR to review charts, download PDF or XBRL, and close disclosure gaps.",
     keywords: ["brsr", "sebi", "filing"],
   },
   {

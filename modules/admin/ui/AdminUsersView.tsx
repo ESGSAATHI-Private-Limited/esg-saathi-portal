@@ -133,7 +133,6 @@ export default function AdminUsersView({ view, onNavigateView }: AdminUsersViewP
       applyPageData(0, cached.users, cached.totalPages, cached.totalElements);
       setLoading(false);
       setError("");
-      void load(0, { skipCache: true, silent: true });
       return;
     }
     void load(0);

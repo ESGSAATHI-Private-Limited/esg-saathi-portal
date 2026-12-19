@@ -204,7 +204,7 @@ const VIEW_DESCRIPTIONS: Record<string, string> = {
   assessment: "Lighthouse and BRSR assessments — one per client organisation.",
   "ai-advisor": "Personalized ESG chat, 5 questions per day (Gemini 2.0 Flash).",
   reports:
-    "All reports — Lighthouse, BRSR, calculators, Workforce, Stakeholder & HR, and Governance.",
+    "All reports — Lighthouse, BRSR, calculators, Workforce, Stakeholder & HR, and Governance. BRSR is generated from Calculators and ESG Pillars.",
   clients: "Manage client organisations and engagements.",
   governance: "Policy matrix, board structure, ethics, CSR, and sustainability committee.",
   "selective-governance": "Selective BRSR governance disclosures for MSMEs.",

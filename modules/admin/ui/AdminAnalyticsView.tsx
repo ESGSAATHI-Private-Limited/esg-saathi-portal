@@ -89,7 +89,6 @@ export default function AdminAnalyticsView() {
     if (cached) {
       applyData(cached);
       setLoading(false);
-      void load({ skipCache: true, silent: true });
       return;
     }
     void load();

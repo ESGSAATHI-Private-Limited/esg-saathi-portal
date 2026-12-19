@@ -3,7 +3,15 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ColumnDef } from "@tanstack/react-table";
-import { listBrsrAssessments, brsrStatusLabel, type BrsrAssessment } from "@/modules/brsr/api/brsrApi";
+import { listBrsrAssessments, type BrsrAssessment } from "@/modules/brsr/api/brsrApi";
+import BrsrReportDetail from "@/modules/brsr/ui/BrsrReportDetail";
+import type { BrsrReport, BrsrReportIndexItem } from "@/modules/brsr/domain/types";
+import {
+  listBrsrReportIndex,
+  loadBrsrReport,
+  resolveBrsrReportTarget,
+} from "@/modules/brsr/domain/loadBrsrSources";
+import { encodeBrsrReportId } from "@/modules/brsr/domain/reportId";
 import { getIsfById, getIsfHistory } from "@/modules/isf-calculator/api/isfApi";
 import IsfReportDetailView from "@/modules/isf-calculator/ui/IsfReportDetailView";
 import type { IsfCalculationResponse } from "@/modules/isf-calculator/domain/types";
@@ -111,6 +119,8 @@ export default function ReportsHubView({
   const [lighthouseList, setLighthouseList] = useState<LighthouseAssessmentSummary[]>([]);
   const [lighthouseDetail, setLighthouseDetail] = useState<LighthouseAssessmentApi | null>(null);
   const [brsrList, setBrsrList] = useState<BrsrAssessment[]>([]);
+  const [brsrIndex, setBrsrIndex] = useState<BrsrReportIndexItem[]>([]);
+  const [brsrDetail, setBrsrDetail] = useState<BrsrReport | null>(null);
   const [isfList, setIsfList] = useState<ReportListItem[]>([]);
   const [scope3List, setScope3List] = useState<ReportListItem[]>([]);
   const [nzeList, setNzeList] = useState<ReportListItem[]>([]);
@@ -148,7 +158,7 @@ export default function ReportsHubView({
   const [clientId, setClientId] = useState(() => searchParams.get("clientId") ?? "");
   const [clientsLoading, setClientsLoading] = useState(false);
 
-  const showBrsr = role !== "msme";
+  const showBrsr = role !== "admin";
   const needsClient = role !== "msme";
   const clientFilter = needsClient && clientId ? clientId : null;
   const clientApiParams = useMemo(
@@ -223,7 +233,18 @@ export default function ReportsHubView({
           .then((rows) => {
             if (!cancelled) setBrsrList(rows);
           })
-          .catch(() => {}),
+          .catch(() => {
+            if (!cancelled) setBrsrList([]);
+          }),
+      );
+      tasks.push(
+        listBrsrReportIndex({ role, clientId: clientFilter })
+          .then((rows) => {
+            if (!cancelled) setBrsrIndex(rows);
+          })
+          .catch(() => {
+            if (!cancelled) setBrsrIndex([]);
+          }),
       );
     }
 
@@ -396,7 +417,7 @@ export default function ReportsHubView({
     return () => {
       cancelled = true;
     };
-  }, [showBrsr, needsClient, clientFilter, clientApiParams]);
+  }, [showBrsr, needsClient, clientFilter, clientApiParams, role]);
 
   const lighthouseItems: ReportListItem[] = useMemo(() => {
     let rows = lighthouseList;
@@ -422,23 +443,19 @@ export default function ReportsHubView({
   }, [lighthouseList, clientFilter]);
 
   const brsrItems: ReportListItem[] = useMemo(() => {
-    let rows = brsrList;
-    if (clientFilter) {
-      rows = rows.filter((b) => b.clientId === clientFilter);
-    }
-    return rows.map((b) => {
-      const { date, time } = formatReportTakenAt(b.updatedAt ?? b.createdAt);
+    return brsrIndex.map((b) => {
+      const { date, time } = formatReportTakenAt(b.updatedAt);
       return {
         id: b.id,
         category: "brsr" as const,
-        typeLabel: "BRSR assessment",
+        typeLabel: "BRSR report",
         date,
         time,
-        meta: `${b.clientCompanyName} · FY ${b.fiscalYear} · ${brsrStatusLabel(b.status)} · ${b.completionPct}% complete`,
+        meta: `${b.clientCompanyName} · FY ${b.fiscalYear} · ${b.sourceCount} source module${b.sourceCount === 1 ? "" : "s"}`,
         clientId: b.clientId,
       };
     });
-  }, [brsrList, clientFilter]);
+  }, [brsrIndex]);
 
   const allItems = useMemo(
     () => [
@@ -459,16 +476,36 @@ export default function ReportsHubView({
     return allItems.filter((i) => i.category === category);
   }, [allItems, category]);
 
-  const selected = reportId ? allItems.find((i) => i.id === reportId) : null;
+  const selected = useMemo(() => {
+    if (!reportId) return null;
+    const found = allItems.find((i) => i.id === reportId);
+    if (found) return found;
+    if (category !== "brsr") return null;
+    const assessment = brsrList.find((b) => b.id === reportId);
+    const generatedId = assessment
+      ? encodeBrsrReportId(assessment.clientId, assessment.fiscalYear)
+      : reportId;
+    const indexed = brsrIndex.find((b) => b.id === generatedId || b.id === reportId);
+    return {
+      id: reportId,
+      category: "brsr" as const,
+      typeLabel: "BRSR report",
+      date: "",
+      time: "",
+      meta: indexed?.clientCompanyName ?? assessment?.clientCompanyName ?? "",
+      clientId: indexed?.clientId ?? assessment?.clientId ?? clientFilter,
+    };
+  }, [reportId, allItems, category, brsrList, brsrIndex, clientFilter]);
 
   useEffect(() => {
     if (!reportId || !needsClient) return;
     if (category === "lighthouse" || lighthouseList.some((r) => r.id === reportId)) return;
+    if (category === "brsr" || brsrIndex.some((r) => r.id === reportId) || brsrList.some((r) => r.id === reportId)) return;
     if (!allItems.some((i) => i.id === reportId)) {
       setReportId(null);
       syncUrl(category, null);
     }
-  }, [allItems, reportId, needsClient, category, syncUrl, lighthouseList]);
+  }, [allItems, reportId, needsClient, category, syncUrl, lighthouseList, brsrIndex, brsrList]);
   const lighthouseScores = lighthouseDetail ? scoresFromLighthouseApi(lighthouseDetail) : null;
 
   useEffect(() => {
@@ -629,6 +666,42 @@ export default function ReportsHubView({
       .finally(() => setDetailLoading(false));
   }, [reportId, selected?.category]);
 
+  useEffect(() => {
+    if (!reportId || (category !== "brsr" && selected?.category !== "brsr")) {
+      setBrsrDetail(null);
+      return;
+    }
+
+    let cancelled = false;
+    setDetailLoading(true);
+    void resolveBrsrReportTarget({
+      reportId,
+      role,
+      clientId: selected?.clientId ?? clientFilter,
+    })
+      .then((target) => {
+        if (!target) throw new Error("Could not resolve this BRSR report.");
+        return loadBrsrReport({
+          role,
+          clientId: target.clientId,
+          fiscalYear: target.fiscalYear,
+        });
+      })
+      .then((report) => {
+        if (!cancelled) setBrsrDetail(report);
+      })
+      .catch(() => {
+        if (!cancelled) setBrsrDetail(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reportId, category, selected?.category, selected?.clientId, clientFilter, role]);
+
   function selectCategory(next: ReportCategory) {
     setCategory(next);
     setReportId(null);
@@ -653,18 +726,42 @@ export default function ReportsHubView({
       title,
       onBack: closeDetail,
       secondaryAction:
-        item.category === "brsr"
+        item.category === "brsr" && role !== "msme"
           ? {
               label: "Open assessment",
-              onClick: () =>
+              onClick: () => {
+                const assessment = brsrList.find(
+                  (b) =>
+                    b.clientId === item.clientId &&
+                    encodeBrsrReportId(b.clientId, b.fiscalYear) === (brsrDetail?.id ?? item.id),
+                );
                 onNavigateToAssessment?.({
                   tab: "brsr",
-                  assessmentId: item.id,
+                  assessmentId: assessment?.id ?? null,
                   clientId: item.clientId ?? null,
-                }),
+                });
+              },
             }
           : undefined,
     };
+  }
+
+  async function handleBrsrDownload(format: DownloadFormat) {
+    if (!brsrDetail) return;
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      const { downloadBrsrReportPdf, downloadBrsrReportXbrl } = await import(
+        "@/modules/brsr/domain/exportBrsrReport"
+      );
+      if (format === "pdf") await downloadBrsrReportPdf(brsrDetail);
+      else await downloadBrsrReportXbrl(brsrDetail);
+      setDownloadOpen(false);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : "Download failed");
+    } finally {
+      setDownloading(false);
+    }
   }
 
   async function handleLighthouseDownload(format: DownloadFormat) {
@@ -751,7 +848,7 @@ export default function ReportsHubView({
                     : category === "governance"
                       ? "Save disclosures in Governance or Selective under ESG Pillars."
                       : category === "brsr"
-                        ? "Create a BRSR assessment for a client."
+                        ? "Save Calculators and ESG Pillars for a fiscal year to generate a BRSR report."
                         : "Reports from your calculators and assessments will appear here."}
       </p>
     </>
@@ -899,35 +996,45 @@ export default function ReportsHubView({
     );
   }
 
-  if (selected?.category === "brsr") {
-    const b = brsrList.find((x) => x.id === selected.id);
+  if (selected?.category === "brsr" || (category === "brsr" && reportId)) {
+    const item = selected ?? {
+      id: reportId as string,
+      category: "brsr" as const,
+      typeLabel: "BRSR report",
+      date: "",
+      time: "",
+      meta: "",
+      clientId: clientFilter,
+    };
     return (
-      <ReportDetailShell {...detailShellProps(selected, "BRSR Assessment")}>
-          {b ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <div className="card card--elevated" style={{ padding: "1rem" }}>
-                <p className="dash-section-title">{b.clientCompanyName}</p>
-                <p className="dash-muted" style={{ fontSize: "0.75rem", marginTop: 4 }}>
-                  Fiscal year {b.fiscalYear} · {brsrStatusLabel(b.status)}
-                </p>
-              </div>
-              <div className="report-metrics-grid">
-                <Metric label="Environmental" value={b.eScore} />
-                <Metric label="Social" value={b.sScore} />
-                <Metric label="Governance" value={b.gScore} />
-                <Metric label="Total score" value={b.totalScore} />
-              </div>
-              <div className="card card--elevated" style={{ padding: "1rem" }}>
-                <p className="dash-label">Completion</p>
-                <p className="dash-section-title" style={{ fontSize: "1.5rem" }}>
-                  {b.completionPct}%
-                </p>
-              </div>
+      <>
+        <ReportDetailShell
+          {...detailShellProps(item, "BRSR Report")}
+          onDownload={brsrDetail ? () => setDownloadOpen(true) : undefined}
+          downloading={downloading}
+        >
+          {detailLoading && (
+            <p className="dash-muted" style={{ textAlign: "center", padding: 24 }}>
+              Building BRSR report from Calculators and ESG Pillars…
+            </p>
+          )}
+          {!detailLoading && brsrDetail && <BrsrReportDetail report={brsrDetail} />}
+          {!detailLoading && !brsrDetail && (
+            <div className="card card--elevated" style={{ padding: 20, textAlign: "center" }}>
+              <p className="dash-muted">Could not load this BRSR report.</p>
             </div>
-          ) : (
-            <p className="dash-muted">Assessment not found.</p>
           )}
         </ReportDetailShell>
+        <DownloadReportDialog
+          open={downloadOpen}
+          busy={downloading}
+          onClose={() => setDownloadOpen(false)}
+          onSelect={handleBrsrDownload}
+          description="Choose a format for your BRSR disclosure report."
+          pdfHint="Professional PDF compiled from Calculators and ESG Pillars"
+          xbrlHint="Structured BRSR facts (XML)"
+        />
+      </>
     );
   }
 
@@ -1018,19 +1125,6 @@ export default function ReportsHubView({
           }
         />
       </section>
-    </div>
-  );
-}
-
-function Metric({ label, value }: { label: string; value?: number | null }) {
-  return (
-    <div className="card" style={{ padding: "1rem" }}>
-      <p className="dash-muted" style={{ fontSize: "0.7rem" }}>
-        {label}
-      </p>
-      <p className="dash-section-title" style={{ fontSize: "1.125rem" }}>
-        {value != null && Number.isFinite(value) ? value.toFixed(1) : "-"}
-      </p>
     </div>
   );
 }

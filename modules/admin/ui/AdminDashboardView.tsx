@@ -213,6 +213,8 @@ export default function AdminDashboardView({
   const [inboxFilter, setInboxFilter] = useState<"open" | "all">("open");
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const waitlistRef = useRef<HTMLDivElement>(null);
+  const loadInFlight = useRef(false);
+  const glanceLoaded = useRef(false);
 
   const toast = useToast();
   const confirm = useConfirm();
@@ -246,8 +248,22 @@ export default function AdminDashboardView({
     writeAdminWaitlistCache({ entries: next, totalElements: nextTotal });
   }, []);
 
+  const loadGlance = useCallback(async () => {
+    if (glanceLoaded.current) return;
+    glanceLoaded.current = true;
+    const [pending, scheduled, pulseData] = await Promise.all([
+      listPendingAdminUsers(0, 1).catch(() => null),
+      listAdminMeetings("SCHEDULED", 0, 5).catch(() => null),
+      getAdminPulse().catch(() => null),
+    ]);
+    setPendingApprovals(pending?.totalElements ?? 0);
+    setNextDemo(pickNextUpcomingDemo(scheduled?.content ?? []));
+    if (pulseData) setPulse(pulseData);
+  }, []);
+
   const load = useCallback(
     async (options?: { skipCache?: boolean; silent?: boolean }) => {
+      if (loadInFlight.current) return;
       const cachedContacts = readAdminContactsCache(0);
       const cachedWaitlist = readAdminWaitlistCache();
 
@@ -257,9 +273,11 @@ export default function AdminDashboardView({
         if (!options?.silent) {
           setLoading(false);
         }
+        void loadGlance();
         return;
       }
 
+      loadInFlight.current = true;
       if (!options?.silent) {
         setLoading(true);
       } else {
@@ -271,7 +289,7 @@ export default function AdminDashboardView({
           listAdminContacts(0).catch(() => null),
           listAdminWaitlist().catch(() => null),
           listPendingAdminUsers(0, 1).catch(() => null),
-          listAdminMeetings("SCHEDULED", 0, 100).catch(() => null),
+          listAdminMeetings("SCHEDULED", 0, 5).catch(() => null),
           getAdminPulse().catch(() => null),
         ]);
         if (cData) {
@@ -284,25 +302,23 @@ export default function AdminDashboardView({
         setPendingApprovals(pending?.totalElements ?? 0);
         setNextDemo(pickNextUpcomingDemo(scheduled?.content ?? []));
         if (pulseData) setPulse(pulseData);
+        glanceLoaded.current = true;
       } catch (err) {
         if (!options?.silent) {
           toast.error(err instanceof Error ? err.message : "Failed to load dashboard");
         }
       } finally {
+        loadInFlight.current = false;
         if (!options?.silent) setLoading(false);
         else setRefreshing(false);
       }
     },
-    [applyWaitlist, persistContactsState, toast],
+    [applyWaitlist, persistContactsState, toast, loadGlance],
   );
 
   useEffect(() => {
-    if (hasInitialCache) {
-      void load({ skipCache: true, silent: true });
-      return;
-    }
     void load();
-  }, [hasInitialCache, load]);
+  }, [load]);
 
   async function refresh() {
     await load({ skipCache: true, silent: true });
