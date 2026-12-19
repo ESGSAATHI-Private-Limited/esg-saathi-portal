@@ -1031,8 +1031,8 @@ export default function ReportsHubView({
           onClose={() => setDownloadOpen(false)}
           onSelect={handleBrsrDownload}
           description="Choose a format for your BRSR disclosure report."
-          pdfHint="Professional PDF compiled from Calculators and ESG Pillars"
-          xbrlHint="Structured BRSR facts (XML)"
+          pdfHint="SEBI-style BRSR filing compiled from Calculators and ESG Pillars"
+          xbrlHint="Structured BRSR disclosure facts (XML)"
         />
       </>
     );

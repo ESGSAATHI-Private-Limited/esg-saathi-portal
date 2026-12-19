@@ -33,11 +33,10 @@ export function clampScore(n: number): number {
 }
 
 export function readinessFromScore(score: number): import("./types").BrsrReadiness {
-  if (score >= 80) return "Leader";
-  if (score >= 60) return "Advanced";
-  if (score >= 40) return "Developing";
-  if (score >= 20) return "Beginner";
-  return "Laggard";
+  if (score >= 90) return "Ready for review";
+  if (score >= 60) return "Substantially complete";
+  if (score >= 25) return "Partial filing";
+  return "Draft";
 }
 
 export function ratioPct(part?: number | null, total?: number | null): number | null {

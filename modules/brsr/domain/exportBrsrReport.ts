@@ -1,25 +1,24 @@
 /**
- * BRSR PDF and XBRL export, generated from the composed report JSON.
- * Layout follows the Lighthouse investor-style report.
+ * BRSR PDF and XBRL export, generated from the composed filing.
  */
 import type { jsPDF } from "jspdf";
-import type { BrsrReport } from "@/modules/brsr/domain/types";
+import type { BrsrDisclosure, BrsrReport } from "@/modules/brsr/domain/types";
+import { formatFiscalYearLabel } from "@/modules/platform/utils/fiscalYear";
 
 const LOGO_PATH = "/logoC.png";
-const MARGIN = 18;
+const MARGIN = 16;
 const FOOTER_H = 12;
 const LINE_H = 5;
-const REPORT_VERSION = "1.0";
+const REPORT_VERSION = "2.0";
 
 const C = {
-  primary: [211, 47, 47] as const,
-  green: [0, 121, 107] as const,
-  blue: [25, 118, 210] as const,
-  orange: [234, 88, 12] as const,
+  ink: [27, 39, 64] as const,
+  brass: [176, 137, 72] as const,
   body: [33, 33, 33] as const,
   muted: [97, 97, 97] as const,
   white: [255, 255, 255] as const,
-  border: [224, 224, 224] as const,
+  border: [214, 208, 196] as const,
+  paper: [247, 244, 238] as const,
 };
 
 type Rgb = readonly [number, number, number];
@@ -135,7 +134,7 @@ class PdfBuilder {
     this.doc.setFont("helvetica", "normal");
     this.doc.setFontSize(8);
     rgb(this.doc, "setTextColor", C.muted);
-    this.doc.text("ESG Saathi · BRSR disclosure pack · Internal use", this.margin, this.pageH - this.margin);
+    this.doc.text("ESG Saathi · BRSR disclosure pack · Not an assurance opinion", this.margin, this.pageH - this.margin);
     this.doc.text(`Page ${this.page}`, this.pageW - this.margin, this.pageH - this.margin, { align: "right" });
   }
 
@@ -164,30 +163,31 @@ class PdfBuilder {
     this.y += 2;
   }
 
-  heading(num: number, title: string, color: Rgb = C.body) {
+  heading(title: string) {
     this.ensureSpace(14);
     this.doc.setFont("helvetica", "bold");
-    this.doc.setFontSize(13);
-    rgb(this.doc, "setTextColor", color);
-    this.doc.text(`${num}. ${title}`, this.margin, this.y);
-    this.y += 5;
-    rgb(this.doc, "setDrawColor", color);
+    this.doc.setFontSize(12);
+    rgb(this.doc, "setTextColor", C.ink);
+    this.doc.text(title, this.margin, this.y);
+    this.y += 4;
+    rgb(this.doc, "setDrawColor", C.brass);
     this.doc.setLineWidth(0.5);
     this.doc.line(this.margin, this.y, this.pageW - this.margin, this.y);
-    this.y += 8;
+    this.y += 7;
   }
 
   kv(label: string, value: string) {
     this.ensureSpace(7);
     this.doc.setFont("helvetica", "normal");
-    this.doc.setFontSize(9);
+    this.doc.setFontSize(8.5);
     rgb(this.doc, "setTextColor", C.muted);
-    this.doc.text(label, this.margin, this.y);
+    const labelLines = wrapLines(this.doc, label, 72, 8.5);
+    this.doc.text(labelLines[0] ?? label, this.margin, this.y);
     this.doc.setFont("helvetica", "bold");
     rgb(this.doc, "setTextColor", C.body);
-    const lines = wrapLines(this.doc, value || "—", this.contentW - 78, 9);
+    const lines = wrapLines(this.doc, value || "—", this.contentW - 78, 8.5);
     this.doc.text(lines[0] ?? "—", this.margin + 78, this.y);
-    this.y += 6;
+    this.y += 5.5;
     for (const extra of lines.slice(1)) {
       this.ensureSpace(5);
       this.doc.text(extra, this.margin + 78, this.y);
@@ -195,65 +195,105 @@ class PdfBuilder {
     }
   }
 
-  bullet(text: string, color: Rgb) {
-    this.ensureSpace(LINE_H + 1);
-    rgb(this.doc, "setFillColor", color);
-    this.doc.circle(this.margin + 2, this.y - 1.2, 1.1, "F");
-    this.doc.setFont("helvetica", "normal");
-    this.doc.setFontSize(10);
-    rgb(this.doc, "setTextColor", C.body);
-    for (const ln of wrapLines(this.doc, text, this.contentW - 8, 10)) {
-      this.doc.text(ln, this.margin + 6, this.y);
-      this.y += LINE_H;
-    }
+  table(columns: string[], rows: string[][]) {
+    const colW = this.contentW / Math.max(columns.length, 1);
+    const drawRow = (cells: string[], header: boolean) => {
+      const wrapped = cells.map((cell) => wrapLines(this.doc, cell || "—", colW - 2, 7.5));
+      const rowH = Math.max(6, ...wrapped.map((w) => w.length * 3.6 + 2));
+      this.ensureSpace(rowH);
+      if (header) {
+        rgb(this.doc, "setFillColor", C.paper);
+        this.doc.rect(this.margin, this.y - 3.5, this.contentW, rowH, "F");
+      }
+      rgb(this.doc, "setDrawColor", C.border);
+      this.doc.setLineWidth(0.2);
+      this.doc.rect(this.margin, this.y - 3.5, this.contentW, rowH);
+      this.doc.setFont("helvetica", header ? "bold" : "normal");
+      this.doc.setFontSize(7.5);
+      rgb(this.doc, "setTextColor", C.body);
+      wrapped.forEach((lines, i) => {
+        lines.slice(0, 4).forEach((ln, li) => {
+          this.doc.text(ln, this.margin + i * colW + 1, this.y + li * 3.6);
+        });
+      });
+      this.y += rowH;
+    };
+    drawRow(columns, true);
+    rows.forEach((row) => drawRow(row, false));
+    this.y += 3;
   }
 }
 
 function addCover(b: PdfBuilder, report: BrsrReport) {
-  const maxW = 54;
+  rgb(b.doc, "setFillColor", C.paper);
+  b.doc.rect(0, 0, b.pageW, 18, "F");
+  rgb(b.doc, "setFillColor", C.brass);
+  b.doc.rect(0, 18, b.pageW, 1.4, "F");
+
+  const maxW = 42;
   let logoW = maxW;
   let logoH = logoW / logoAspectRatio;
-  if (logoH > 28) {
-    logoH = 28;
+  if (logoH > 22) {
+    logoH = 22;
     logoW = logoH * logoAspectRatio;
   }
   if (b.logoUrl) {
     try {
-      b.doc.addImage(b.logoUrl, "JPEG", (b.pageW - logoW) / 2, 36, logoW, logoH);
+      b.doc.addImage(b.logoUrl, "JPEG", b.margin, 28, logoW, logoH);
     } catch {
       /* skip */
     }
   }
-  const titleY = 36 + logoH + 14;
+
   b.doc.setFont("helvetica", "bold");
+  b.doc.setFontSize(9);
+  rgb(b.doc, "setTextColor", C.brass);
+  b.doc.text("SEBI ANNEXURE II  ·  NGRBC PRINCIPLES 1–9", b.margin, 58);
   b.doc.setFontSize(16);
-  rgb(b.doc, "setTextColor", C.body);
-  b.doc.text("Business Responsibility and Sustainability Report", b.pageW / 2, titleY, { align: "center" });
-  b.doc.setFontSize(12);
-  rgb(b.doc, "setTextColor", C.primary);
-  b.doc.text(report.entity.companyName, b.pageW / 2, titleY + 10, { align: "center" });
+  rgb(b.doc, "setTextColor", C.ink);
+  b.doc.text("Business Responsibility and", b.margin, 70);
+  b.doc.text("Sustainability Report", b.margin, 78);
+  b.doc.setFontSize(13);
+  b.doc.text(report.entity.companyName, b.margin, 90);
   b.doc.setFont("helvetica", "normal");
   b.doc.setFontSize(10);
   rgb(b.doc, "setTextColor", C.muted);
-  b.doc.text(`FY ${report.fiscalYear}  ·  SEBI BRSR format  ·  v${REPORT_VERSION}`, b.pageW / 2, titleY + 18, {
-    align: "center",
-  });
-  b.doc.setFont("helvetica", "bold");
-  b.doc.setFontSize(32);
-  rgb(b.doc, "setTextColor", C.green);
-  b.doc.text(report.scores.totalScore.toFixed(1), b.pageW / 2, titleY + 42, { align: "center" });
-  b.doc.setFont("helvetica", "normal");
-  b.doc.setFontSize(11);
-  rgb(b.doc, "setTextColor", C.body);
-  b.doc.text(`/ 100  ·  ${report.scores.readiness}  ·  ${report.scores.completenessPct.toFixed(0)}% disclosed`, b.pageW / 2, titleY + 52, {
-    align: "center",
-  });
-  b.y = titleY + 64;
+  b.doc.text(`${formatFiscalYearLabel(report.fiscalYear)}  ·  Standalone  ·  v${REPORT_VERSION}`, b.margin, 98);
+
+  b.y = 112;
+  b.kv("CIN", report.entity.cin?.trim() || "Not on profile");
+  b.kv("GSTIN", report.entity.gstNumber?.trim() || "Not on profile");
+  b.kv("Sector", report.entity.sector?.trim() || "Not on profile");
+  b.kv("Filing status", report.scores.readiness);
+  b.kv("Essential indicators", `${report.coverage.essentialDisclosed} / ${report.coverage.essentialTotal}`);
+  b.kv("Leadership indicators", `${report.coverage.leadershipDisclosed} / ${report.coverage.leadershipTotal}`);
+  b.y += 4;
   b.paragraph(
-    "This BRSR is compiled from saved Calculators (ISF, Scope 3 GHG, Net Zero) and ESG Pillars (Environmental, Workforce, Stakeholder & HR, Governance). It supports disclosure preparation and is not a statutory filing or assurance opinion.",
+    "This pack is compiled from saved Calculators (ISF, Scope 3 GHG, Net Zero) and ESG Pillars (Environmental, Workforce, Stakeholder & HR, Governance). Figures that the workspace does not hold are marked, not estimated. It is not a stock-exchange filing or an assurance opinion.",
     { fontSize: 9, color: C.muted },
   );
   b.drawFooter();
+}
+
+function writeDisclosure(b: PdfBuilder, disclosure: BrsrDisclosure) {
+  b.ensureSpace(16);
+  b.paragraph(`${disclosure.ref}  ·  ${disclosure.tier}`, { bold: true, fontSize: 9, color: C.ink });
+  b.paragraph(disclosure.prompt, { fontSize: 9 });
+  disclosure.fields?.forEach((field) => {
+    b.kv(field.unit ? `${field.label} (${field.unit})` : field.label, `${field.current}   |   previous: ${field.previous}`);
+  });
+  if (disclosure.grid) {
+    if (disclosure.grid.caption) b.paragraph(disclosure.grid.caption, { fontSize: 8, color: C.muted, bold: true });
+    if (disclosure.grid.columns.length <= 6) {
+      b.table(disclosure.grid.columns, disclosure.grid.rows);
+    } else {
+      disclosure.grid.rows.forEach((row) => {
+        b.kv(row[0] ?? "", row.slice(1).map((cell, i) => `${disclosure.grid?.columns[i + 1] ?? ""}: ${cell}`).join(" · "));
+      });
+    }
+  }
+  if (disclosure.note) b.paragraph(disclosure.note, { fontSize: 8, color: C.muted });
+  b.y += 1;
 }
 
 async function buildPdf(report: BrsrReport): Promise<jsPDF> {
@@ -264,49 +304,21 @@ async function buildPdf(report: BrsrReport): Promise<jsPDF> {
   addCover(b, report);
 
   b.newPage();
-  b.heading(1, "Executive summary");
-  b.kv("Total BRSR score", `${report.scores.totalScore.toFixed(1)} / 100`);
-  b.kv("Readiness", report.scores.readiness);
-  b.kv("Disclosure completeness", `${report.scores.completenessPct.toFixed(1)}%`);
-  b.kv("Environmental", report.scores.pillarScores.E.toFixed(1));
-  b.kv("Social", report.scores.pillarScores.S.toFixed(1));
-  b.kv("Governance", report.scores.pillarScores.G.toFixed(1));
-  b.y += 2;
-  b.paragraph("Strengths", { bold: true, color: C.green });
-  report.strengths.forEach((s) => b.bullet(s, C.green));
-  b.y += 2;
-  b.paragraph("Disclosure gaps", { bold: true, color: C.primary });
-  report.gaps.forEach((s) => b.bullet(s, C.primary));
-
-  b.newPage();
-  b.heading(2, "Section A · General disclosures");
-  report.sectionA.forEach((r) => b.kv(r.label, r.value));
-
-  b.newPage();
-  b.heading(3, "Section B · Management and process disclosures", C.orange);
-  b.paragraph("Policy coverage across the nine NGRBC principles.", { fontSize: 9, color: C.muted });
-  report.sectionB.policies.forEach((p) => {
-    b.kv(`${p.principle} policy`, `${p.policyExists} · Board ${p.boardApproved} · Committee ${p.committeeOversight}`);
-  });
-  b.y += 2;
-  b.paragraph("ESG committee", { bold: true });
-  report.sectionB.committee.forEach((r) => b.kv(r.label, r.value));
-  b.paragraph("Board structure", { bold: true });
-  report.sectionB.board.forEach((r) => b.kv(r.label, r.value));
-
-  report.principles.forEach((principle, idx) => {
-    b.newPage();
-    const color = principle.pillar === "E" ? C.green : principle.pillar === "S" ? C.blue : C.orange;
-    b.heading(4 + idx, `Section C · ${principle.id} ${principle.title}`, color);
-    b.kv("Principle score", `${principle.score.toFixed(1)} / 100`);
-    b.kv("Indicators filled", `${principle.filled} / ${principle.total}`);
-    b.paragraph(principle.summary);
-    principle.indicators.forEach((ind) => b.kv(`${ind.code}  ${ind.label}`, `${ind.value}  (${ind.source})`));
-  });
-
-  b.newPage();
-  b.heading(13, "Source modules");
+  b.heading("Source register");
   report.sources.forEach((s) => b.kv(`${s.group} · ${s.label}`, s.available ? s.detail : "Not saved"));
+
+  for (const part of report.parts) {
+    b.newPage();
+    b.heading(part.title);
+    b.paragraph(part.summary, { fontSize: 9, color: C.muted });
+    for (const chapter of part.chapters) {
+      b.ensureSpace(12);
+      b.paragraph(`${chapter.code}  ${chapter.title}`, { bold: true, fontSize: 11, color: C.ink });
+      b.paragraph(chapter.intro, { fontSize: 8, color: C.muted });
+      chapter.disclosures.forEach((disclosure) => writeDisclosure(b, disclosure));
+    }
+  }
+
   b.paragraph(
     `Generated ${new Date(report.generatedAt).toLocaleString("en-IN")}. Refresh Calculators and ESG Pillars, then reopen this report to update figures.`,
     { fontSize: 9, color: C.muted },
@@ -340,28 +352,30 @@ export async function downloadBrsrReportXbrl(report: BrsrReport) {
   facts.push(textFact("ReportId", report.id));
   facts.push(textFact("EntityName", report.entity.companyName));
   facts.push(textFact("FiscalYear", report.fiscalYear));
+  facts.push(textFact("PriorFiscalYear", report.priorFiscalYear ?? ""));
   facts.push(textFact("CIN", report.entity.cin ?? ""));
   facts.push(textFact("GSTIN", report.entity.gstNumber ?? ""));
-  facts.push(numFact("TotalScore", report.scores.totalScore));
+  facts.push(textFact("FilingStatus", report.scores.readiness));
+  facts.push(numFact("EssentialDisclosed", report.coverage.essentialDisclosed));
+  facts.push(numFact("EssentialTotal", report.coverage.essentialTotal));
+  facts.push(numFact("LeadershipDisclosed", report.coverage.leadershipDisclosed));
+  facts.push(numFact("LeadershipTotal", report.coverage.leadershipTotal));
   facts.push(numFact("CompletenessPct", report.scores.completenessPct));
-  facts.push(numFact("EnvironmentalScore", report.scores.pillarScores.E));
-  facts.push(numFact("SocialScore", report.scores.pillarScores.S));
-  facts.push(numFact("GovernanceScore", report.scores.pillarScores.G));
-  facts.push(textFact("Readiness", report.scores.readiness));
 
-  for (const row of report.sectionA) {
-    facts.push(textFact(`SectionA_${row.label.replace(/[^A-Za-z0-9]+/g, "")}`, row.value));
-  }
-  for (const p of report.sectionB.policies) {
-    facts.push(textFact(`${p.principle}_PolicyExists`, p.policyExists));
-    facts.push(textFact(`${p.principle}_BoardApproved`, p.boardApproved));
-  }
-  for (const principle of report.principles) {
-    facts.push(numFact(`${principle.id}_Score`, principle.score));
-    for (const ind of principle.indicators) {
-      facts.push(
-        `    <brsr:Indicator contextRef="${ctx}" brsr:code="${escapeXml(ind.code)}" brsr:principle="${principle.id}">${escapeXml(ind.value)}</brsr:Indicator>`,
-      );
+  for (const part of report.parts) {
+    for (const chapter of part.chapters) {
+      for (const disclosure of chapter.disclosures) {
+        disclosure.fields?.forEach((field) => {
+          facts.push(
+            `    <brsr:Fact contextRef="${ctx}" brsr:ref="${escapeXml(disclosure.ref)}" brsr:tier="${disclosure.tier}" brsr:label="${escapeXml(field.label)}">${escapeXml(field.current)}</brsr:Fact>`,
+          );
+        });
+        disclosure.grid?.rows.forEach((row, idx) => {
+          facts.push(
+            `    <brsr:Row contextRef="${ctx}" brsr:ref="${escapeXml(disclosure.ref)}" brsr:index="${idx}">${escapeXml(row.join(" | "))}</brsr:Row>`,
+          );
+        });
+      }
     }
   }
 

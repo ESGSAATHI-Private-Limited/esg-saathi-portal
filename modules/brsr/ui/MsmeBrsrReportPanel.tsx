@@ -40,27 +40,33 @@ export default function MsmeBrsrReportPanel({
 
   return (
     <div className="card card--elevated assessment-brsr-notice">
-      <p className="assessment-brsr-notice__title">BRSR disclosure report</p>
+      <p className="assessment-brsr-notice__title">BRSR filing</p>
       <p className="assessment-brsr-notice__text">
-        Your BRSR is compiled from Calculators and ESG Pillars for FY {fiscalYear}. Save ISF, Scope 3,
-        Net Zero, Environmental, Workforce, Stakeholder & HR, and Selective disclosures, then open the
-        full report to review Sections A–C and download PDF or XBRL.
+        Your BRSR is compiled from Calculators and ESG Pillars for FY {fiscalYear} in the SEBI
+        Section A, B and C order. Save ISF, Scope 3, Net Zero, Environmental, Workforce, Stakeholder
+        & HR, and Governance, then open the full filing to download PDF or XBRL.
       </p>
       {loading && <p className="dash-muted">Building your BRSR report…</p>}
       {report && (
         <div className="report-metrics-grid" style={{ marginTop: 12 }}>
           {[
-            { label: "Total score", value: report.scores.totalScore },
-            { label: "Environmental", value: report.scores.pillarScores.E },
-            { label: "Social", value: report.scores.pillarScores.S },
-            { label: "Governance", value: report.scores.pillarScores.G },
+            { label: "Filing status", value: report.scores.readiness },
+            {
+              label: "Essential",
+              value: `${report.coverage.essentialDisclosed}/${report.coverage.essentialTotal}`,
+            },
+            {
+              label: "Leadership",
+              value: `${report.coverage.leadershipDisclosed}/${report.coverage.leadershipTotal}`,
+            },
+            { label: "Section C", value: `${Math.round(report.coverage.parts.C)}%` },
           ].map((item) => (
             <div key={item.label} className="card" style={{ padding: "0.85rem" }}>
               <p className="dash-muted" style={{ fontSize: "0.7rem" }}>
                 {item.label}
               </p>
               <p className="dash-section-title" style={{ fontSize: "1.1rem" }}>
-                {item.value.toFixed(1)}
+                {item.value}
               </p>
             </div>
           ))}

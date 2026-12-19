@@ -202,7 +202,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     roles: ["ca", "cs", "esg_consultant", "assurer_auditor"],
     question: "What is BRSR Filing in the workspace?",
     answer:
-      "BRSR reports follow the SEBI format: Section A general disclosures, Section B management and process, and Section C principle-wise performance. ESGSaathi builds the report from Calculators and ESG Pillars. Open Reports → BRSR to review charts, download PDF or XBRL, and close disclosure gaps.",
+      "BRSR reports follow the SEBI format: Section A general disclosures, Section B management and process, and Section C principle-wise performance with essential and leadership indicators. ESGSaathi builds the filing from Calculators and ESG Pillars. Open Reports → BRSR to review the tables, download PDF or XBRL, and close disclosure gaps.",
     keywords: ["brsr", "sebi", "filing"],
   },
   {

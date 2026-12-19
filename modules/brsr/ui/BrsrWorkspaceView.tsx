@@ -45,7 +45,9 @@ export default function BrsrWorkspaceView({
     };
   }, [assessment.clientId, assessment.fiscalYear, role]);
 
-  const pct = report ? Math.round(report.scores.completenessPct) : Math.round(assessment.completionPct);
+  const pct = report
+    ? Math.round(report.scores.completenessPct)
+    : Math.round(assessment.completionPct);
 
   return (
     <div className="workspace-stack">
@@ -70,7 +72,7 @@ export default function BrsrWorkspaceView({
 
       <div className="card card--elevated" style={{ padding: 16 }}>
         <p style={{ fontSize: 13, fontWeight: 600, color: "var(--color-text)", marginBottom: 12 }}>
-          Disclosure completeness
+          Essential indicator coverage
         </p>
         <div style={{ height: 8, borderRadius: 999, background: "var(--color-border)", overflow: "hidden" }}>
           <div
@@ -83,7 +85,11 @@ export default function BrsrWorkspaceView({
           />
         </div>
         <p style={{ fontSize: 12, color: "var(--color-text-muted)", marginTop: 8 }}>
-          {loading ? "Building report from Calculators and ESG Pillars…" : `${pct}% of mapped BRSR fields are disclosed`}
+          {loading
+            ? "Building the BRSR filing from Calculators and ESG Pillars…"
+            : report
+              ? `${report.scores.readiness} · ${report.coverage.essentialDisclosed} of ${report.coverage.essentialTotal} essential indicators have a saved figure`
+              : `${pct}% of mapped BRSR fields are disclosed`}
         </p>
         {error && (
           <p style={{ fontSize: 12, color: "var(--color-danger, #b91c1c)", marginTop: 8 }}>{error}</p>
@@ -101,17 +107,20 @@ export default function BrsrWorkspaceView({
           }}
         >
           {[
-            { label: "Environmental", value: report.scores.pillarScores.E },
-            { label: "Social", value: report.scores.pillarScores.S },
-            { label: "Governance", value: report.scores.pillarScores.G },
-            { label: "Total score", value: report.scores.totalScore },
+            { label: "Section A", value: `${Math.round(report.coverage.parts.A)}%` },
+            { label: "Section B", value: `${Math.round(report.coverage.parts.B)}%` },
+            { label: "Section C", value: `${Math.round(report.coverage.parts.C)}%` },
+            {
+              label: "Leadership",
+              value: `${report.coverage.leadershipDisclosed}/${report.coverage.leadershipTotal}`,
+            },
           ].map((item) => (
             <div key={item.label}>
               <p style={{ fontSize: 10, fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>
                 {item.label}
               </p>
               <p style={{ fontSize: 16, fontWeight: 700, color: "var(--color-text)", marginTop: 4 }}>
-                {item.value.toFixed(1)}
+                {item.value}
               </p>
             </div>
           ))}
@@ -138,9 +147,9 @@ export default function BrsrWorkspaceView({
 
       <div className="card" style={{ padding: 16, background: "var(--brand-tint-06)", borderColor: "rgba(0,108,73,0.15)" }}>
         <p style={{ fontSize: 12, color: "var(--color-text-muted)", lineHeight: 1.7 }}>
-          This BRSR is generated from saved Calculators (ISF, Scope 3 GHG, Net Zero) and ESG Pillars
+          This BRSR filing is generated from saved Calculators (ISF, Scope 3 GHG, Net Zero) and ESG Pillars
           (Environmental, Workforce, Stakeholder & HR, Governance). Open the full report to review
-          Sections A–C and download PDF or XBRL.
+          Sections A–C in the SEBI order and download PDF or XBRL.
         </p>
       </div>
     </div>

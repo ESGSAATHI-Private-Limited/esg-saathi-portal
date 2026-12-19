@@ -23,7 +23,7 @@ import { buildBrsrReport } from "@/modules/brsr/domain/buildBrsrReport";
 import { encodeBrsrReportId, parseBrsrReportId } from "@/modules/brsr/domain/reportId";
 import type { BrsrEntityProfile, BrsrReport, BrsrReportIndexItem, BrsrSources } from "@/modules/brsr/domain/types";
 import type { RoleKey } from "@/modules/platform/rbac/roles";
-import { getCurrentFiscalYear } from "@/modules/platform/utils/fiscalYear";
+import { getCurrentFiscalYear, priorFiscalYear } from "@/modules/platform/utils/fiscalYear";
 
 const CLIENT_ROLES = new Set<RoleKey>(["ca", "cs", "esg_consultant", "assurer_auditor"]);
 
@@ -272,7 +272,11 @@ export async function loadBrsrReport(opts: {
   fiscalYear: string;
 }): Promise<BrsrReport> {
   const sources = await loadBrsrSources(opts);
-  return buildBrsrReport(sources);
+  const previousYear = priorFiscalYear(opts.fiscalYear);
+  const previous = previousYear
+    ? await loadBrsrSources({ ...opts, fiscalYear: previousYear })
+    : null;
+  return buildBrsrReport(sources, previous);
 }
 
 export async function resolveBrsrReportTarget(opts: {

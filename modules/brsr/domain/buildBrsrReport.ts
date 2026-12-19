@@ -1,5 +1,6 @@
 import { BRSR_PRINCIPLES, getBrsrPillarWeights } from "@/modules/brsr/domain/principles";
 import { encodeBrsrReportId } from "@/modules/brsr/domain/reportId";
+import { assembleFiling, coverageFromParts } from "@/modules/brsr/domain/assembleFiling";
 import {
   avg,
   clampScore,
@@ -21,6 +22,7 @@ import type {
   BrsrSources,
 } from "@/modules/brsr/domain/types";
 import type { PolicyMatrixRow } from "@/modules/calculators/domain/disclosureTypes";
+import { priorFiscalYear } from "@/modules/platform/utils/fiscalYear";
 
 function indicator(
   code: string,
@@ -330,48 +332,21 @@ const PRINCIPLE_BUILDERS: Record<string, (sources: BrsrSources) => BrsrIndicator
   P9: principleP9,
 };
 
-function performanceBoost(id: string, sources: BrsrSources): number {
-  const isf = sources.isf;
-  const w = sources.workforce?.inputs;
-  const g = sources.governance?.inputs;
-  if (id === "P6") {
-    const renewable = isf?.energy?.renewable_pct ?? 0;
-    const recovery = isf?.waste_recovery?.recovery_rate_pct ?? 0;
-    const compliance = (isf?.env_disclosure ?? isf?.inputs)?.env_complaint === true ? 15 : 0;
-    return clampScore(renewable * 0.25 + recovery * 0.2 + compliance);
-  }
-  if (id === "P3") {
-    const trained = w?.emp_trained_pct ?? 0;
-    const safety = (w?.fatalities_emp ?? 0) + (w?.fatalities_workers ?? 0) === 0 && w?.ltifr_employees != null ? 20 : 0;
-    return clampScore(trained * 0.3 + safety);
-  }
-  if (id === "P1") {
-    const policy = g?.anti_corruption_policy ? 20 : 0;
-    const fines = g?.fines_paid_inr_lakhs === 0 ? 15 : 0;
-    return policy + fines;
-  }
-  if (id === "P8" && g?.csr_applicable && g.csr_obligation_inr_lakhs && g.csr_spent_inr_lakhs != null) {
-    return clampScore((g.csr_spent_inr_lakhs / g.csr_obligation_inr_lakhs) * 25);
-  }
-  return 0;
-}
-
 function buildPrinciple(sources: BrsrSources, meta: (typeof BRSR_PRINCIPLES)[number]): BrsrPrincipleReport {
   const indicators = PRINCIPLE_BUILDERS[meta.id](sources);
   const filled = indicators.filter((i) => i.filled).length;
   const coverage = coverageScore(indicators);
-  const score = clampScore(coverage * 0.75 + performanceBoost(meta.id, sources));
   const strengths = indicators.filter((i) => i.filled).slice(0, 3).map((i) => `${i.label}: ${i.value}`);
   const gaps = indicators.filter((i) => !i.filled).slice(0, 4).map((i) => `Disclose ${i.label.toLowerCase()} (${i.code})`);
   const summary =
     filled === 0
-      ? `No ${meta.short.toLowerCase()} disclosures are saved yet. Complete the mapped calculators and ESG pillars to populate Principle ${meta.id.slice(1)}.`
-      : `${filled} of ${indicators.length} mapped indicators are available for ${meta.title}. Coverage is ${coverage.toFixed(0)}%.`;
+      ? `No ${meta.short.toLowerCase()} disclosures are saved yet.`
+      : `${filled} of ${indicators.length} mapped indicators are available for ${meta.title}.`;
   return {
     id: meta.id,
     title: meta.title,
     pillar: meta.pillar,
-    score,
+    score: coverage,
     filled,
     total: indicators.length,
     summary,
@@ -386,49 +361,50 @@ function pillarScore(principles: BrsrPrincipleReport[], pillar: BrsrPillarId): n
   return avg(rows.map((p) => p.score)) ?? 0;
 }
 
-export function buildBrsrReport(sources: BrsrSources): BrsrReport {
+export function buildBrsrReport(sources: BrsrSources, previous: BrsrSources | null = null): BrsrReport {
   const principles = BRSR_PRINCIPLES.map((p) => buildPrinciple(sources, p));
   const sourcesStatus = sourceStatuses(sources);
   const sectionA = buildSectionA(sources);
   const sectionB = buildSectionB(sources);
+  const parts = assembleFiling(sources, previous);
+  const coverage = coverageFromParts(parts);
+  const essentialPct = coverage.essentialTotal
+    ? (coverage.essentialDisclosed / coverage.essentialTotal) * 100
+    : 0;
   const weights = getBrsrPillarWeights(sources.entity.sector);
   const pillarScores = {
     E: pillarScore(principles, "E"),
     S: pillarScore(principles, "S"),
     G: pillarScore(principles, "G"),
   };
-  const totalScore = clampScore(
-    pillarScores.E * weights.e + pillarScores.S * weights.s + pillarScores.G * weights.g,
-  );
-  const allIndicators = [
-    ...sectionA.map((r) => r.filled),
-    ...sectionB.policies.map((p) => p.policyExists !== "—"),
-    ...principles.flatMap((p) => p.indicators.map((i) => i.filled)),
-  ];
-  const completenessPct = allIndicators.length
-    ? (allIndicators.filter(Boolean).length / allIndicators.length) * 100
-    : 0;
 
   const strengths = [
-    ...sourcesStatus.filter((s) => s.available).map((s) => `${s.label} data is included in this BRSR.`),
-    ...principles.filter((p) => p.score >= 70).map((p) => `${p.id} ${p.title} is well covered (${p.score.toFixed(0)} / 100).`),
+    ...sourcesStatus.filter((s) => s.available).map((s) => `${s.label} figures are included in this filing.`),
+    ...parts
+      .flatMap((p) => p.chapters)
+      .filter((c) => c.disclosures.some((d) => d.mapped !== false && (d.fields?.some((f) => f.disclosed) || d.grid)))
+      .slice(0, 3)
+      .map((c) => `${c.code} ${c.title} has saved disclosures.`),
   ].slice(0, 6);
 
   const gaps = [
     ...sourcesStatus.filter((s) => !s.available).map((s) => `Save ${s.label} for FY ${sources.fiscalYear} to complete the mapped disclosures.`),
-    ...principles.filter((p) => p.score < 50).map((p) => `${p.id} still has disclosure gaps (${p.filled}/${p.total} indicators).`),
-  ].slice(0, 8);
+    coverage.essentialDisclosed < coverage.essentialTotal
+      ? `${coverage.essentialTotal - coverage.essentialDisclosed} essential indicators still have no saved figure.`
+      : "",
+  ].filter(Boolean).slice(0, 8);
 
   return {
     id: encodeBrsrReportId(sources.clientId, sources.fiscalYear),
     clientId: sources.clientId,
     fiscalYear: sources.fiscalYear,
+    priorFiscalYear: previous?.fiscalYear ?? (priorFiscalYear(sources.fiscalYear) || null),
     generatedAt: new Date().toISOString(),
     entity: sources.entity,
     scores: {
-      totalScore,
-      completenessPct,
-      readiness: readinessFromScore(totalScore),
+      totalScore: clampScore(essentialPct),
+      completenessPct: essentialPct,
+      readiness: readinessFromScore(essentialPct),
       weights,
       pillarScores,
       principleScores: principles.map((p) => ({
@@ -438,12 +414,14 @@ export function buildBrsrReport(sources: BrsrSources): BrsrReport {
         pillar: p.pillar,
       })),
     },
+    coverage,
     sources: sourcesStatus,
+    parts,
     sectionA,
     sectionB,
     principles,
-    strengths: strengths.length ? strengths : ["Start saving calculator and pillar data to generate BRSR insights."],
-    gaps: gaps.length ? gaps : ["No major disclosure gaps detected from the saved modules."],
+    strengths: strengths.length ? strengths : ["Save calculator and pillar data to populate this BRSR filing."],
+    gaps: gaps.length ? gaps : ["Mapped essential indicators that the workspace can fill are present."],
     kpis: sources.governance?.kpis,
   };
 }

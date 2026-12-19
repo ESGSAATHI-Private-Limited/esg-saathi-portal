@@ -8,7 +8,61 @@ import type { DisclosureReportResponse } from "@/modules/calculators/domain/disc
 
 export type BrsrPillarId = "E" | "S" | "G";
 
-export type BrsrReadiness = "Leader" | "Advanced" | "Developing" | "Beginner" | "Laggard";
+export type BrsrReadiness =
+  | "Draft"
+  | "Partial filing"
+  | "Substantially complete"
+  | "Ready for review";
+
+export type BrsrTier = "General" | "Essential" | "Leadership";
+
+export type BrsrField = {
+  label: string;
+  unit?: string;
+  current: string;
+  previous: string;
+  disclosed: boolean;
+};
+
+export type BrsrGrid = {
+  caption: string;
+  columns: string[];
+  rows: string[][];
+};
+
+export type BrsrDisclosure = {
+  ref: string;
+  tier: BrsrTier;
+  prompt: string;
+  note?: string;
+  source?: string;
+  mapped?: boolean;
+  fields?: BrsrField[];
+  grid?: BrsrGrid;
+};
+
+export type BrsrCoverage = {
+  essentialDisclosed: number;
+  essentialTotal: number;
+  leadershipDisclosed: number;
+  leadershipTotal: number;
+  parts: Record<"A" | "B" | "C", number>;
+};
+
+export type BrsrChapter = {
+  id: string;
+  code: string;
+  title: string;
+  intro: string;
+  disclosures: BrsrDisclosure[];
+};
+
+export type BrsrPart = {
+  id: "A" | "B" | "C";
+  title: string;
+  summary: string;
+  chapters: BrsrChapter[];
+};
 
 export type BrsrEntityProfile = {
   companyName: string;
@@ -101,10 +155,13 @@ export type BrsrReport = {
   id: string;
   clientId: string | null;
   fiscalYear: string;
+  priorFiscalYear: string | null;
   generatedAt: string;
   entity: BrsrEntityProfile;
   scores: BrsrScoreResult;
+  coverage: BrsrCoverage;
   sources: BrsrSourceStatus[];
+  parts: BrsrPart[];
   sectionA: BrsrSectionARow[];
   sectionB: {
     policies: BrsrPolicyRow[];
