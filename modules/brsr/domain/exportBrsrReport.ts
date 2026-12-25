@@ -7,7 +7,7 @@ import type { BrsrDisclosure, BrsrReport } from "@/modules/brsr/domain/types";
 import { formatFiscalYearLabel } from "@/modules/platform/utils/fiscalYear";
 
 const LOGO_PATH = "/logoC.png";
-const REPORT_VERSION = "2.2";
+const REPORT_VERSION = "2.3";
 
 const MARGIN_X = 16;
 const BODY_TOP = 26;
@@ -134,6 +134,19 @@ function looksNumeric(value: string): boolean {
 
 function isBlank(value: string) {
   return value === "—" || value === "-" || value === "Not disclosed" || value === "Not captured in workspace";
+}
+
+function disclosureStatus(disclosure: BrsrDisclosure): "Disclosed" | "Incomplete" | "Not held" {
+  if (disclosure.mapped === false) return "Not held";
+  if (disclosure.fields?.some((field) => field.disclosed)) return "Disclosed";
+  if (
+    disclosure.grid?.rows.some((row) =>
+      row.slice(1).some((cell) => cell !== "—" && cell !== "Not disclosed" && cell !== "Not captured in workspace"),
+    )
+  ) {
+    return "Disclosed";
+  }
+  return "Incomplete";
 }
 
 function isPlainFyColumn(col: string): boolean {
@@ -561,10 +574,169 @@ function writeContents(b: PdfBuilder) {
         b.doc.circle(x, b.y + 2.6, 0.18, "F");
       }
     }
-    b.y += entry.level === 2 ? 5.6 : 6.6;
+    const rowH = entry.level === 2 ? 5.6 : 6.6;
+    b.doc.link(MARGIN_X, b.y - 0.6, b.contentW, rowH, { pageNumber: entry.page });
+    b.y += rowH;
   };
 
   b.toc.forEach(drawEntry);
+  b.gap(3);
+  b.paragraph("Select a contents line to jump to that section. Bookmarks in the PDF reader follow the same order.", {
+    size: 8,
+    color: C.muted,
+  });
+}
+
+function writeBriefing(b: PdfBuilder, report: BrsrReport) {
+  b.sectionBanner(
+    "Management briefing",
+    "Filing position and next actions",
+    "This page summarises what the workspace can already support and what still needs a saved figure. It does not score performance.",
+  );
+
+  const essentialPct = report.coverage.essentialTotal
+    ? (report.coverage.essentialDisclosed / report.coverage.essentialTotal) * 100
+    : 0;
+  const leadershipPct = report.coverage.leadershipTotal
+    ? (report.coverage.leadershipDisclosed / report.coverage.leadershipTotal) * 100
+    : 0;
+  const missingSources = report.sources.filter((source) => !source.available);
+  const incompleteEssential = report.parts.flatMap((part) =>
+    part.chapters.flatMap((chapter) =>
+      chapter.disclosures
+        .filter((disclosure) => disclosure.tier === "Essential" && disclosureStatus(disclosure) === "Incomplete")
+        .map((disclosure) => [disclosure.ref, chapter.code, disclosure.prompt, disclosure.source ?? "—"]),
+    ),
+  );
+
+  const statusWidths = fitWidths([2.2, 3.4], b.contentW);
+  b.table(
+    [
+      { header: "Item", width: statusWidths[0] },
+      { header: "Position", width: statusWidths[1] },
+    ],
+    [
+      ["Filing status", report.scores.readiness],
+      ["Essential indicators", `${report.coverage.essentialDisclosed} / ${report.coverage.essentialTotal}  |  ${essentialPct.toFixed(0)}%`],
+      ["Leadership indicators", `${report.coverage.leadershipDisclosed} / ${report.coverage.leadershipTotal}  |  ${leadershipPct.toFixed(0)}%`],
+      ["Section A coverage", `${report.coverage.parts.A.toFixed(0)}% of mapped items`],
+      ["Section B coverage", `${report.coverage.parts.B.toFixed(0)}% of mapped items`],
+      ["Section C coverage", `${report.coverage.parts.C.toFixed(0)}% of mapped items`],
+      ["Previous year", report.priorFiscalYear ? formatFiscalYearLabel(report.priorFiscalYear) : "Not saved"],
+      ["Modules included", `${report.sources.filter((source) => source.available).length} of ${report.sources.length}`],
+    ],
+    { caption: "Current filing position" },
+  );
+
+  b.paragraph("Essential coverage by principle", { size: 8.5, style: "bold", color: C.ink, after: 2.2 });
+  report.stats.principles.forEach((row) => {
+    b.ensureSpace(11);
+    b.text(`${row.id}  ${row.title}`, MARGIN_X, b.y, { size: 8, color: C.body });
+    b.text(`${row.disclosed}/${row.total}   ${row.pct.toFixed(0)}%`, b.pageW - MARGIN_X, b.y, {
+      size: 8,
+      style: "bold",
+      color: C.ink,
+      align: "right",
+    });
+    b.y += 4.4;
+    const barW = b.contentW;
+    rgb(b.doc, "setFillColor", C.head);
+    b.doc.roundedRect(MARGIN_X, b.y, barW, 2.2, 0.5, 0.5, "F");
+    if (row.pct > 0) {
+      rgb(b.doc, "setFillColor", C.accent);
+      b.doc.roundedRect(MARGIN_X, b.y, Math.max(1.2, (Math.min(100, row.pct) / 100) * barW), 2.2, 0.5, 0.5, "F");
+    }
+    b.y += 5.4;
+  });
+  b.gap(2);
+
+  if (missingSources.length) {
+    const widths = fitWidths([1.8, 1.3, 3], b.contentW);
+    b.table(
+      [
+        { header: "Module", width: widths[0] },
+        { header: "Group", width: widths[1] },
+        { header: "Action", width: widths[2] },
+      ],
+      missingSources.map((source) => [source.label, source.group, `Save ${source.label} for ${formatFiscalYearLabel(report.fiscalYear)}`]),
+      { caption: "Workspace records still missing" },
+    );
+  } else {
+    b.paragraph("All calculator and pillar modules used by this filing have a saved record for the year.", {
+      size: 8.5,
+      color: C.muted,
+    });
+  }
+
+  if (incompleteEssential.length) {
+    const widths = fitWidths([1, 0.8, 3.4, 1.4], b.contentW);
+    const shown = incompleteEssential.slice(0, 14);
+    b.table(
+      [
+        { header: "Ref", width: widths[0] },
+        { header: "Chapter", width: widths[1] },
+        { header: "Essential item still open", width: widths[2] },
+        { header: "Source", width: widths[3] },
+      ],
+      shown,
+      { caption: "Essential indicators with no saved figure" },
+    );
+    if (incompleteEssential.length > shown.length) {
+      b.paragraph(`${incompleteEssential.length - shown.length} further essential items are listed in the disclosure index.`, {
+        size: 8,
+        color: C.muted,
+      });
+    }
+  } else {
+    b.paragraph("Every mapped essential indicator has at least one saved figure.", { size: 8.5, color: C.muted });
+  }
+
+  report.gaps.slice(0, 6).forEach((gap) => b.paragraph(`- ${gap}`, { size: 8.5, color: C.body, after: 1.2 }));
+}
+
+function writeDisclosureIndex(b: PdfBuilder, report: BrsrReport) {
+  b.sectionBanner(
+    "Disclosure index",
+    "Mapped items and whether a figure is saved",
+    "Disclosed means the workspace holds at least one current-year value. Incomplete means the item is mapped but still blank. SEBI items that are not stored are counted, not invented.",
+  );
+
+  for (const part of report.parts) {
+    for (const chapter of part.chapters) {
+      const mapped = chapter.disclosures.filter((disclosure) => disclosure.mapped !== false);
+      const held = chapter.disclosures.filter((disclosure) => disclosure.mapped === false).length;
+      const disclosed = mapped.filter((disclosure) => disclosureStatus(disclosure) === "Disclosed").length;
+      const caption = `${part.id} ${chapter.code}  ${chapter.title}  |  ${disclosed}/${mapped.length} disclosed${held ? `  |  ${held} not held` : ""}`;
+      if (!mapped.length) {
+        b.paragraph(caption, { size: 8, style: "bold", color: C.ink, after: 1.4 });
+        b.paragraph("No mapped disclosure is stored for this chapter.", { size: 8, color: C.muted, after: 3 });
+        continue;
+      }
+      const widths = fitWidths([1, 3.5, 1.1, 1.2], b.contentW);
+      b.table(
+        [
+          { header: "Ref", width: widths[0] },
+          { header: "Disclosure", width: widths[1] },
+          { header: "Tier", width: widths[2] },
+          { header: "Status", width: widths[3] },
+        ],
+        mapped.map((disclosure) => [disclosure.ref, disclosure.prompt, disclosure.tier, disclosureStatus(disclosure)]),
+        { caption },
+      );
+    }
+  }
+}
+
+function addOutline(b: PdfBuilder) {
+  b.doc.outline.add(null, "Cover", { pageNumber: 1 });
+  let currentParent: ReturnType<jsPDF["outline"]["add"]> | null = null;
+  for (const entry of b.toc) {
+    if (entry.level === 1) {
+      currentParent = b.doc.outline.add(null, pdfSafe(entry.title), { pageNumber: entry.page });
+    } else {
+      b.doc.outline.add(currentParent, pdfSafe(entry.title), { pageNumber: entry.page });
+    }
+  }
 }
 
 function stampPages(b: PdfBuilder) {
@@ -791,14 +963,27 @@ function writeChapter(b: PdfBuilder, chapter: { code: string; title: string; int
 export async function createBrsrPdfDocument(report: BrsrReport, logoUrl: string | null = null): Promise<jsPDF> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+  doc.setProperties({
+    title: `${report.entity.companyName} BRSR ${formatFiscalYearLabel(report.fiscalYear)}`,
+    subject: "Business Responsibility and Sustainability Report working paper",
+    author: "ESG Saathi",
+    keywords: "BRSR, SEBI, NGRBC, ESG",
+    creator: "ESG Saathi",
+  });
   const b = new PdfBuilder(doc, logoUrl, report);
   addCover(b, report);
 
   b.startSection("Contents", "Contents", 1);
   b.tocPage = b.page;
 
+  b.startSection("Management briefing", "Management briefing", 1);
+  writeBriefing(b, report);
+
   b.startSection("Statistical summary", "Statistical summary", 1);
   writeStats(b, report);
+
+  b.startSection("Disclosure index", "Disclosure index", 1);
+  writeDisclosureIndex(b, report);
 
   b.startSection("Source register", "Source register", 1);
   writeSources(b, report);
@@ -826,6 +1011,7 @@ export async function createBrsrPdfDocument(report: BrsrReport, logoUrl: string 
   );
 
   writeContents(b);
+  addOutline(b);
   stampPages(b);
   return doc;
 }
