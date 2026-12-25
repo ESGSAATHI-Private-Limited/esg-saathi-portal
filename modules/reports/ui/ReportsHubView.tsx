@@ -1031,7 +1031,7 @@ export default function ReportsHubView({
           onClose={() => setDownloadOpen(false)}
           onSelect={handleBrsrDownload}
           description="Choose a format for your BRSR disclosure report."
-          pdfHint="BRSR filing with statistical summary, tables and year-on-year change"
+          pdfHint="Print-ready BRSR filing with section page breaks, tables and year-on-year change"
           xbrlHint="Structured BRSR disclosure facts (XML)"
         />
       </>

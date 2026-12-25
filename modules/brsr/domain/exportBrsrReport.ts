@@ -2,26 +2,40 @@
  * BRSR PDF and XBRL export, generated from the composed filing.
  */
 import type { jsPDF } from "jspdf";
+import { parseDisplayNumber } from "@/modules/brsr/domain/format";
 import type { BrsrDisclosure, BrsrReport } from "@/modules/brsr/domain/types";
 import { formatFiscalYearLabel } from "@/modules/platform/utils/fiscalYear";
 
 const LOGO_PATH = "/logoC.png";
-const MARGIN = 16;
-const FOOTER_H = 12;
-const LINE_H = 5;
-const REPORT_VERSION = "2.1";
+const REPORT_VERSION = "2.2";
+
+const MARGIN_X = 16;
+const BODY_TOP = 26;
+const BODY_BOTTOM = 276;
+const HEADER_RULE_Y = 21.5;
+const FOOTER_RULE_Y = 282;
+const FOOTER_TEXT_Y = 288;
 
 const C = {
-  ink: [27, 39, 64] as const,
-  brass: [176, 137, 72] as const,
-  body: [33, 33, 33] as const,
-  muted: [97, 97, 97] as const,
+  ink: [24, 24, 27] as const,
+  body: [39, 39, 42] as const,
+  muted: [113, 113, 122] as const,
   white: [255, 255, 255] as const,
-  border: [214, 208, 196] as const,
-  paper: [247, 244, 238] as const,
+  line: [228, 228, 231] as const,
+  head: [244, 244, 245] as const,
+  alt: [250, 250, 250] as const,
+  accent: [0, 108, 73] as const,
 };
 
 type Rgb = readonly [number, number, number];
+type Align = "left" | "right" | "center";
+type TocEntry = { title: string; page: number; level: 1 | 2 };
+
+type PdfColumn = {
+  header: string;
+  width: number;
+  align?: Align;
+};
 
 let logoDataUrlCache: string | null = null;
 let logoAspectRatio = 1.35;
@@ -48,22 +62,148 @@ function reportFilename(report: BrsrReport, ext: string) {
   return `ESGSaathi-BRSR-${slug || "report"}-FY${stamp}.${ext}`;
 }
 
-function wrapLines(doc: jsPDF, text: string, maxW: number, fontSize: number): string[] {
-  const t = text.replace(/\s+/g, " ").trim();
+/** Helvetica uses WinAnsi; keep statutory labels readable without missing glyphs. */
+function pdfSafe(text: string): string {
+  return text
+    .replace(/\u2082/g, "2")
+    .replace(/\u2083/g, "3")
+    .replace(/\u2212/g, "-")
+    .replace(/\u2013/g, "-")
+    .replace(/\u2014/g, "-")
+    .replace(/\u00B7/g, " | ")
+    .replace(/\u20B9/g, "Rs.")
+    .replace(/\u2022/g, "-")
+    .replace(/\u00A0/g, " ");
+}
+
+function lineStep(fontSize: number) {
+  return fontSize * 0.48;
+}
+
+function wrapLines(
+  doc: jsPDF,
+  text: string,
+  maxW: number,
+  fontSize: number,
+  style: "normal" | "bold" = "normal",
+): string[] {
+  const t = pdfSafe(text).replace(/\s+/g, " ").trim();
   if (!t) return [];
+  doc.setFont("helvetica", style);
   doc.setFontSize(fontSize);
   const out: string[] = [];
   let line = "";
-  for (const word of t.split(" ")) {
-    const next = line ? `${line} ${word}` : word;
-    if (doc.getTextWidth(next) <= maxW) line = next;
-    else {
-      if (line) out.push(line);
-      line = doc.getTextWidth(word) > maxW ? word.slice(0, 48) : word;
+
+  const pushChunk = (word: string) => {
+    if (doc.getTextWidth(word) <= maxW) {
+      const next = line ? `${line} ${word}` : word;
+      if (doc.getTextWidth(next) <= maxW) line = next;
+      else {
+        if (line) out.push(line);
+        line = word;
+      }
+      return;
     }
-  }
+    if (line) {
+      out.push(line);
+      line = "";
+    }
+    let chunk = "";
+    for (const ch of word) {
+      const next = chunk + ch;
+      if (doc.getTextWidth(next) <= maxW) chunk = next;
+      else {
+        if (chunk) out.push(chunk);
+        chunk = ch;
+      }
+    }
+    line = chunk;
+  };
+
+  for (const word of t.split(" ")) pushChunk(word);
   if (line) out.push(line);
   return out;
+}
+
+function looksNumeric(value: string): boolean {
+  const t = value.trim().replace(/\u2212/g, "-");
+  if (!t || t === "-" || t === "—" || t === "–") return false;
+  if (parseDisplayNumber(t) != null) return true;
+  return /^[+\-]?\d/.test(t.replace(/,/g, "")) || /%$/.test(t) || / pp$/.test(t);
+}
+
+function isBlank(value: string) {
+  return value === "—" || value === "-" || value === "Not disclosed" || value === "Not captured in workspace";
+}
+
+function isPlainFyColumn(col: string): boolean {
+  const t = col.trim();
+  return /^FY \d{4}[-–]\d{2}$/.test(t) || t === "Previous FY";
+}
+
+function yearColumnIndexes(columns: string[]): [number, number] | null {
+  if (columns.length < 2) return null;
+  const current = columns[columns.length - 2] ?? "";
+  const previous = columns[columns.length - 1] ?? "";
+  if (isPlainFyColumn(current) && isPlainFyColumn(previous)) {
+    return [columns.length - 2, columns.length - 1];
+  }
+  return null;
+}
+
+function bodyAlign(columnAlign: Align, value: string): Align {
+  const t = value.trim();
+  if (columnAlign === "center") return "center";
+  if (/^(yes|no)$/i.test(t)) return columnAlign === "left" ? "left" : "center";
+  if (columnAlign === "right") {
+    if (looksNumeric(t) || isBlank(t) || / pp$/.test(t) || t.length <= 18) return "right";
+    return "left";
+  }
+  return "left";
+}
+
+function decimalPlaces(value: string): number {
+  const cleaned = value.replace(/,/g, "").replace(/%/g, "");
+  const part = cleaned.split(".")[1];
+  return part ? Math.min(8, part.length) : 0;
+}
+
+function changeCells(current: string, previous: string): [string, string] {
+  const cur = parseDisplayNumber(current);
+  const prev = parseDisplayNumber(previous);
+  if (cur == null || prev == null) return ["—", "—"];
+  const change = cur - prev;
+  const pct = prev === 0 ? null : (change / Math.abs(prev)) * 100;
+  const digits = Math.max(decimalPlaces(current), decimalPlaces(previous), 0);
+  const changeBody = Math.abs(change).toLocaleString("en-IN", { maximumFractionDigits: digits });
+  const changeText = `${change > 0 ? "+" : change < 0 ? "-" : ""}${changeBody}${current.includes("%") || previous.includes("%") ? " pp" : ""}`;
+  const pctText =
+    pct == null
+      ? "—"
+      : `${pct > 0 ? "+" : pct < 0 ? "-" : ""}${Math.abs(pct).toLocaleString("en-IN", { maximumFractionDigits: 1 })}%`;
+  return [changeText, pctText];
+}
+
+function columnAlign(header: string, cells: string[]): Align {
+  if (/^(yes\/no|p[1-9])$/i.test(header.trim())) return "center";
+  if (
+    header.startsWith("FY ") ||
+    /change|share|coverage|disclosed|mapped|total|%|no\.|value/i.test(header)
+  ) {
+    return "right";
+  }
+  const filled = cells.filter((c) => c && !isBlank(c));
+  if (filled.length && filled.filter(looksNumeric).length / filled.length >= 0.6) return "right";
+  if (filled.length && filled.every((c) => /^(yes|no)$/i.test(c.trim()))) return "center";
+  return "left";
+}
+
+function fitWidths(weights: number[], total: number): number[] {
+  const sum = weights.reduce((s, w) => s + w, 0) || 1;
+  const widths = weights.map((w) => (w / sum) * total);
+  const drift = total - widths.reduce((s, w) => s + w, 0);
+  widths[widths.length - 1] += drift;
+  return widths;
 }
 
 async function loadLogoDataUrl(): Promise<string | null> {
@@ -110,254 +250,589 @@ class PdfBuilder {
   y: number;
   page = 1;
   logoUrl: string | null;
-  readonly margin = MARGIN;
+  company: string;
+  fyLabel: string;
+  sectionLabel = "";
+  toc: TocEntry[] = [];
+  tocPage = 0;
+  pageSections = new Map<number, string>();
   readonly pageW: number;
   readonly pageH: number;
   readonly contentW: number;
-  readonly bodyBottom: number;
 
-  constructor(doc: jsPDF, logoUrl: string | null) {
+  constructor(doc: jsPDF, logoUrl: string | null, report: BrsrReport) {
     this.doc = doc;
     this.logoUrl = logoUrl;
+    this.company = pdfSafe(report.entity.companyName);
+    this.fyLabel = pdfSafe(formatFiscalYearLabel(report.fiscalYear));
     this.pageW = doc.internal.pageSize.getWidth();
     this.pageH = doc.internal.pageSize.getHeight();
-    this.contentW = this.pageW - this.margin * 2;
-    this.bodyBottom = this.pageH - this.margin - FOOTER_H;
-    this.y = this.margin;
+    this.contentW = this.pageW - MARGIN_X * 2;
+    this.y = BODY_TOP;
+    this.pageSections.set(1, "Cover");
   }
 
-  drawFooter() {
-    const lineY = this.pageH - this.margin - 4;
-    rgb(this.doc, "setDrawColor", C.border);
-    this.doc.setLineWidth(0.3);
-    this.doc.line(this.margin, lineY, this.pageW - this.margin, lineY);
-    this.doc.setFont("helvetica", "normal");
-    this.doc.setFontSize(8);
-    rgb(this.doc, "setTextColor", C.muted);
-    this.doc.text("ESG Saathi · BRSR disclosure pack · Not an assurance opinion", this.margin, this.pageH - this.margin);
-    this.doc.text(`Page ${this.page}`, this.pageW - this.margin, this.pageH - this.margin, { align: "right" });
+  remaining() {
+    return BODY_BOTTOM - this.y;
   }
 
-  newPage() {
+  atTop() {
+    return this.y <= BODY_TOP + 0.4;
+  }
+
+  gap(mm = 4) {
+    this.y += mm;
+  }
+
+  continuePage() {
     this.doc.addPage();
     this.page += 1;
-    this.y = this.margin;
-    this.drawFooter();
+    this.pageSections.set(this.page, this.sectionLabel);
+    this.y = BODY_TOP;
+  }
+
+  startSection(label: string, tocTitle?: string, tocLevel: 1 | 2 = 1) {
+    this.doc.addPage();
+    this.page += 1;
+    this.sectionLabel = label;
+    this.pageSections.set(this.page, label);
+    this.y = BODY_TOP;
+    if (tocTitle) this.toc.push({ title: tocTitle, page: this.page, level: tocLevel });
   }
 
   ensureSpace(h: number) {
-    if (this.y + h <= this.bodyBottom) return;
-    this.newPage();
+    if (this.y + h <= BODY_BOTTOM) return;
+    this.continuePage();
   }
 
-  paragraph(text: string, opts?: { fontSize?: number; color?: Rgb; bold?: boolean }) {
-    const fs = opts?.fontSize ?? 10;
-    this.doc.setFont("helvetica", opts?.bold ? "bold" : "normal");
-    for (const line of wrapLines(this.doc, text, this.contentW, fs)) {
-      this.ensureSpace(LINE_H);
-      rgb(this.doc, "setTextColor", opts?.color ?? C.body);
-      this.doc.setFontSize(fs);
-      this.doc.text(line, this.margin, this.y);
-      this.y += LINE_H;
+  text(
+    value: string,
+    x: number,
+    y: number,
+    opts?: { size?: number; style?: "normal" | "bold"; color?: Rgb; align?: Align; maxW?: number },
+  ) {
+    const size = opts?.size ?? 9;
+    this.doc.setFont("helvetica", opts?.style ?? "normal");
+    this.doc.setFontSize(size);
+    rgb(this.doc, "setTextColor", opts?.color ?? C.body);
+    const safe = pdfSafe(value);
+    this.doc.text(safe, x, y, { align: opts?.align ?? "left", baseline: "top", maxWidth: opts?.maxW });
+  }
+
+  paragraph(
+    text: string,
+    opts?: { size?: number; color?: Rgb; style?: "normal" | "bold"; width?: number; x?: number; after?: number },
+  ) {
+    const size = opts?.size ?? 9;
+    const width = opts?.width ?? this.contentW;
+    const x = opts?.x ?? MARGIN_X;
+    const step = lineStep(size);
+    const lines = wrapLines(this.doc, text, width, size, opts?.style ?? "normal");
+    for (const line of lines) {
+      this.ensureSpace(step);
+      this.text(line, x, this.y, { size, style: opts?.style, color: opts?.color ?? C.body });
+      this.y += step;
     }
-    this.y += 2;
+    this.y += opts?.after ?? 2.4;
   }
 
-  heading(title: string) {
-    this.ensureSpace(14);
-    this.doc.setFont("helvetica", "bold");
-    this.doc.setFontSize(12);
-    rgb(this.doc, "setTextColor", C.ink);
-    this.doc.text(title, this.margin, this.y);
+  rule(color: Rgb = C.line, weight = 0.3) {
+    this.ensureSpace(3);
+    rgb(this.doc, "setDrawColor", color);
+    this.doc.setLineWidth(weight);
+    this.doc.line(MARGIN_X, this.y, this.pageW - MARGIN_X, this.y);
     this.y += 4;
-    rgb(this.doc, "setDrawColor", C.brass);
-    this.doc.setLineWidth(0.5);
-    this.doc.line(this.margin, this.y, this.pageW - this.margin, this.y);
-    this.y += 7;
   }
 
-  kv(label: string, value: string) {
-    this.ensureSpace(7);
-    this.doc.setFont("helvetica", "normal");
-    this.doc.setFontSize(8.5);
-    rgb(this.doc, "setTextColor", C.muted);
-    const labelLines = wrapLines(this.doc, label, 72, 8.5);
-    this.doc.text(labelLines[0] ?? label, this.margin, this.y);
-    this.doc.setFont("helvetica", "bold");
-    rgb(this.doc, "setTextColor", C.body);
-    const lines = wrapLines(this.doc, value || "—", this.contentW - 78, 8.5);
-    this.doc.text(lines[0] ?? "—", this.margin + 78, this.y);
-    this.y += 5.5;
-    for (const extra of lines.slice(1)) {
-      this.ensureSpace(5);
-      this.doc.text(extra, this.margin + 78, this.y);
-      this.y += 5;
-    }
+  sectionBanner(kicker: string, title: string, summary?: string) {
+    this.text(kicker.toUpperCase(), MARGIN_X, this.y, { size: 8, style: "bold", color: C.accent });
+    this.y += 6;
+    this.paragraph(title, { size: 16, style: "bold", color: C.ink, after: 2 });
+    if (summary) this.paragraph(summary, { size: 9, color: C.muted, after: 2 });
+    this.rule(C.accent, 0.6);
   }
 
-  table(columns: string[], rows: string[][]) {
-    const colW = this.contentW / Math.max(columns.length, 1);
-    const drawRow = (cells: string[], header: boolean) => {
-      const wrapped = cells.map((cell) => wrapLines(this.doc, cell || "—", colW - 2, 7.5));
-      const rowH = Math.max(6, ...wrapped.map((w) => w.length * 3.6 + 2));
-      this.ensureSpace(rowH);
-      if (header) {
-        rgb(this.doc, "setFillColor", C.paper);
-        this.doc.rect(this.margin, this.y - 3.5, this.contentW, rowH, "F");
-      }
-      rgb(this.doc, "setDrawColor", C.border);
-      this.doc.setLineWidth(0.2);
-      this.doc.rect(this.margin, this.y - 3.5, this.contentW, rowH);
-      this.doc.setFont("helvetica", header ? "bold" : "normal");
-      this.doc.setFontSize(7.5);
-      rgb(this.doc, "setTextColor", C.body);
-      wrapped.forEach((lines, i) => {
-        lines.slice(0, 4).forEach((ln, li) => {
-          this.doc.text(ln, this.margin + i * colW + 1, this.y + li * 3.6);
-        });
-      });
-      this.y += rowH;
+  chapterHead(code: string, title: string, intro?: string) {
+    this.ensureSpace(18);
+    this.text(code, MARGIN_X, this.y, { size: 9, style: "bold", color: C.accent });
+    this.paragraph(title, { size: 12, style: "bold", color: C.ink, x: MARGIN_X + 14, width: this.contentW - 14, after: 1.6 });
+    if (intro) this.paragraph(intro, { size: 8.5, color: C.muted, after: 3 });
+    else this.gap(2);
+  }
+
+  table(columns: PdfColumn[], rows: string[][], opts?: { fontSize?: number; caption?: string; continued?: string }) {
+    if (!columns.length) return;
+    const fontSize = opts?.fontSize ?? (columns.length > 7 ? 7 : 8);
+    const padX = columns.length > 7 ? 1.1 : 1.6;
+    const padY = 1.7;
+    const step = lineStep(fontSize);
+    const aligns = columns.map((col, i) => col.align ?? columnAlign(col.header, rows.map((r) => r[i] ?? "")));
+
+    const wrapCell = (value: string, width: number, header: boolean) => {
+      const display = header ? value.trim() || "Particulars" : value || "—";
+      return wrapLines(this.doc, display, Math.max(6, width - padX * 2), fontSize, header ? "bold" : "normal");
     };
-    drawRow(columns, true);
-    rows.forEach((row) => drawRow(row, false));
-    this.y += 3;
+
+    const rowHeight = (cells: string[], header: boolean) => {
+      const lines = Math.max(1, ...cells.map((cell, i) => wrapCell(cell, columns[i].width, header).length));
+      return lines * step + padY * 2;
+    };
+
+    const drawRow = (cells: string[], header: boolean, shade: boolean) => {
+      const wrapped = cells.map((cell, i) => wrapCell(cell, columns[i].width, header));
+      const h = Math.max(1, ...wrapped.map((w) => w.length)) * step + padY * 2;
+      if (header) {
+        rgb(this.doc, "setFillColor", C.ink);
+        this.doc.rect(MARGIN_X, this.y, this.contentW, h, "F");
+      } else if (shade) {
+        rgb(this.doc, "setFillColor", C.alt);
+        this.doc.rect(MARGIN_X, this.y, this.contentW, h, "F");
+      }
+      rgb(this.doc, "setDrawColor", C.line);
+      this.doc.setLineWidth(0.2);
+      this.doc.rect(MARGIN_X, this.y, this.contentW, h);
+      let x = MARGIN_X;
+      wrapped.forEach((lines, i) => {
+        const col = columns[i];
+        const color = header ? C.white : isBlank(cells[i] ?? "") ? C.muted : C.body;
+        const cellAlign = header ? aligns[i] : bodyAlign(aligns[i], cells[i] ?? "");
+        lines.forEach((ln, li) => {
+          const ty = this.y + padY + li * step;
+          if (cellAlign === "right") this.text(ln, x + col.width - padX, ty, { size: fontSize, style: header ? "bold" : "normal", color, align: "right" });
+          else if (cellAlign === "center") this.text(ln, x + col.width / 2, ty, { size: fontSize, style: header ? "bold" : "normal", color, align: "center" });
+          else this.text(ln, x + padX, ty, { size: fontSize, style: header ? "bold" : "normal", color });
+        });
+        x += col.width;
+        if (i < columns.length - 1) {
+          rgb(this.doc, "setDrawColor", header ? [63, 63, 70] : C.line);
+          this.doc.setLineWidth(0.15);
+          this.doc.line(x, this.y, x, this.y + h);
+        }
+      });
+      this.y += h;
+    };
+
+    const headerH = rowHeight(columns.map((c) => c.header), true);
+    const firstH = rows.length ? rowHeight(rows[0].map((c) => c ?? ""), false) : 0;
+    const captionH = opts?.caption ? 8 : 0;
+    this.ensureSpace(captionH + headerH + firstH + 1);
+    if (opts?.caption) {
+      this.paragraph(opts.caption, { size: 8, style: "bold", color: C.ink, after: 1.6 });
+    }
+    drawRow(columns.map((c) => c.header), true, false);
+
+    rows.forEach((row, idx) => {
+      const cells = columns.map((_, i) => row[i] ?? "—");
+      const h = rowHeight(cells, false);
+      if (this.y + h > BODY_BOTTOM) {
+        this.continuePage();
+        if (opts?.continued || opts?.caption) {
+          this.paragraph(`${opts.continued ?? opts.caption} (continued)`, { size: 8, style: "bold", color: C.muted, after: 1.6 });
+        }
+        drawRow(columns.map((c) => c.header), true, false);
+      }
+      drawRow(cells, false, idx % 2 === 1);
+    });
+    this.y += 4.5;
   }
+
+  kvTable(rows: Array<[string, string]>) {
+    this.table(
+      [
+        { header: "Particulars", width: this.contentW * 0.38 },
+        { header: "Details", width: this.contentW * 0.62 },
+      ],
+      rows.map(([k, v]) => [k, v || "—"]),
+    );
+  }
+
 }
 
 function addCover(b: PdfBuilder, report: BrsrReport) {
-  rgb(b.doc, "setFillColor", C.paper);
-  b.doc.rect(0, 0, b.pageW, 18, "F");
-  rgb(b.doc, "setFillColor", C.brass);
-  b.doc.rect(0, 18, b.pageW, 1.4, "F");
+  rgb(b.doc, "setFillColor", C.accent);
+  b.doc.rect(0, 0, b.pageW, 5, "F");
 
-  const maxW = 42;
+  const maxW = 36;
   let logoW = maxW;
   let logoH = logoW / logoAspectRatio;
-  if (logoH > 22) {
-    logoH = 22;
+  if (logoH > 16) {
+    logoH = 16;
     logoW = logoH * logoAspectRatio;
   }
   if (b.logoUrl) {
     try {
-      b.doc.addImage(b.logoUrl, "JPEG", b.margin, 28, logoW, logoH);
+      b.doc.addImage(b.logoUrl, "JPEG", MARGIN_X, 12, logoW, logoH);
     } catch {
       /* skip */
     }
   }
 
-  b.doc.setFont("helvetica", "bold");
-  b.doc.setFontSize(9);
-  rgb(b.doc, "setTextColor", C.brass);
-  b.doc.text("SEBI ANNEXURE II  ·  NGRBC PRINCIPLES 1–9", b.margin, 58);
-  b.doc.setFontSize(16);
-  rgb(b.doc, "setTextColor", C.ink);
-  b.doc.text("Business Responsibility and", b.margin, 70);
-  b.doc.text("Sustainability Report", b.margin, 78);
-  b.doc.setFontSize(13);
-  b.doc.text(report.entity.companyName, b.margin, 90);
-  b.doc.setFont("helvetica", "normal");
-  b.doc.setFontSize(10);
-  rgb(b.doc, "setTextColor", C.muted);
-  b.doc.text(`${formatFiscalYearLabel(report.fiscalYear)}  ·  Standalone  ·  v${REPORT_VERSION}`, b.margin, 98);
+  b.text("ESG SAATHI", b.pageW - MARGIN_X, 14, { size: 9, style: "bold", color: C.ink, align: "right" });
+  b.text("BRSR working paper", b.pageW - MARGIN_X, 19.5, { size: 8, color: C.muted, align: "right" });
 
-  b.y = 112;
-  b.kv("CIN", report.entity.cin?.trim() || "Not on profile");
-  b.kv("GSTIN", report.entity.gstNumber?.trim() || "Not on profile");
-  b.kv("Sector", report.entity.sector?.trim() || "Not on profile");
-  b.kv("Filing status", report.scores.readiness);
-  b.kv("Essential indicators", `${report.coverage.essentialDisclosed} / ${report.coverage.essentialTotal}`);
-  b.kv("Leadership indicators", `${report.coverage.leadershipDisclosed} / ${report.coverage.leadershipTotal}`);
-  report.stats.highlights.forEach((item) => b.kv(item.label, `${item.value} · ${item.hint}`));
-  b.y += 4;
+  b.y = 38;
+  b.text("SEBI ANNEXURE II  |  NGRBC PRINCIPLES 1-9", MARGIN_X, b.y, { size: 8, style: "bold", color: C.accent });
+  b.y = 48;
+  b.paragraph("Business Responsibility and Sustainability Report", { size: 20, style: "bold", color: C.ink, after: 3 });
+  b.paragraph(report.entity.companyName, { size: 13, style: "bold", color: C.ink, after: 1.5 });
+  b.paragraph(`${formatFiscalYearLabel(report.fiscalYear)}  |  Standalone  |  Version ${REPORT_VERSION}`, {
+    size: 9.5,
+    color: C.muted,
+    after: 4,
+  });
+  b.rule(C.line, 0.3);
+
+  const prior = report.priorFiscalYear ? formatFiscalYearLabel(report.priorFiscalYear) : "Not saved";
+  b.kvTable([
+    ["CIN", report.entity.cin?.trim() || "Not on profile"],
+    ["GSTIN", report.entity.gstNumber?.trim() || "Not on profile"],
+    ["Sector", report.entity.sector?.trim() || "Not on profile"],
+    ["Previous year", prior],
+    ["Filing status", report.scores.readiness],
+    ["Essential indicators", `${report.coverage.essentialDisclosed} / ${report.coverage.essentialTotal}`],
+    ["Leadership indicators", `${report.coverage.leadershipDisclosed} / ${report.coverage.leadershipTotal}`],
+  ]);
+
+  b.paragraph("Key figures", { size: 10, style: "bold", color: C.ink, after: 3 });
+  const highlights = report.stats.highlights.slice(0, 4);
+  const gap = 3;
+  const cardW = (b.contentW - gap * Math.max(highlights.length - 1, 0)) / Math.max(highlights.length, 1);
+  const cardH = 26;
+  b.ensureSpace(cardH + 4);
+  highlights.forEach((item, i) => {
+    const x = MARGIN_X + i * (cardW + gap);
+    rgb(b.doc, "setDrawColor", C.line);
+    rgb(b.doc, "setFillColor", C.alt);
+    b.doc.setLineWidth(0.3);
+    b.doc.roundedRect(x, b.y, cardW, cardH, 1.2, 1.2, "FD");
+    rgb(b.doc, "setFillColor", C.accent);
+    b.doc.rect(x, b.y, 1.3, cardH, "F");
+    b.text(item.label, x + 4, b.y + 3.2, { size: 7, color: C.muted });
+    const valueLines = wrapLines(b.doc, item.value, cardW - 7, 10, "bold").slice(0, 2);
+    valueLines.forEach((ln, li) => b.text(ln, x + 4, b.y + 8.4 + li * 4.4, { size: 10, style: "bold", color: C.ink }));
+    const hintLines = wrapLines(b.doc, item.hint, cardW - 7, 7).slice(0, 2);
+    hintLines.forEach((ln, li) => b.text(ln, x + 4, b.y + 18.2 + li * 3.2, { size: 7, color: C.muted }));
+  });
+  b.y += cardH + 8;
+
+  const essentialPct = report.coverage.essentialTotal
+    ? (report.coverage.essentialDisclosed / report.coverage.essentialTotal) * 100
+    : 0;
+  b.paragraph(`Essential coverage  ${essentialPct.toFixed(0)}%`, { size: 8, color: C.muted, after: 1.6 });
+  rgb(b.doc, "setFillColor", C.head);
+  b.doc.roundedRect(MARGIN_X, b.y, b.contentW, 2.8, 0.6, 0.6, "F");
+  rgb(b.doc, "setFillColor", C.accent);
+  b.doc.roundedRect(MARGIN_X, b.y, Math.max(1.5, (essentialPct / 100) * b.contentW), 2.8, 0.6, 0.6, "F");
+  b.y += 10;
+
   b.paragraph(
     "This pack is compiled from saved Calculators (ISF, Scope 3 GHG, Net Zero) and ESG Pillars (Environmental, Workforce, Stakeholder & HR, Governance). Figures that the workspace does not hold are marked, not estimated. It is not a stock-exchange filing or an assurance opinion.",
-    { fontSize: 9, color: C.muted },
+    { size: 8.5, color: C.muted, after: 0 },
   );
-  b.drawFooter();
+}
+
+function writeContents(b: PdfBuilder) {
+  b.doc.setPage(b.tocPage);
+  b.page = b.tocPage;
+  b.sectionLabel = "Contents";
+  b.y = BODY_TOP;
+  b.sectionBanner("Contents", "How this report is organised", "Each section begins on a new page. Continuation pages keep the same heading.");
+
+  const drawEntry = (entry: TocEntry) => {
+    const indent = entry.level === 2 ? 6 : 0;
+    const size = entry.level === 2 ? 9 : 10;
+    const style = entry.level === 2 ? "normal" : "bold";
+    const title = pdfSafe(entry.title);
+    const pageLabel = String(entry.page);
+    b.ensureSpace(7);
+    b.doc.setFont("helvetica", style);
+    b.doc.setFontSize(size);
+    const titleW = b.doc.getTextWidth(title);
+    const pageW = b.doc.getTextWidth(pageLabel);
+    const left = MARGIN_X + indent;
+    const right = b.pageW - MARGIN_X;
+    b.text(title, left, b.y, { size, style, color: entry.level === 2 ? C.body : C.ink });
+    b.text(pageLabel, right, b.y, { size, style, color: C.ink, align: "right" });
+    const dotsStart = left + titleW + 2;
+    const dotsEnd = right - pageW - 2;
+    rgb(b.doc, "setFillColor", C.line);
+    if (dotsEnd > dotsStart) {
+      for (let x = dotsStart; x < dotsEnd; x += 1.6) {
+        b.doc.circle(x, b.y + 2.6, 0.18, "F");
+      }
+    }
+    b.y += entry.level === 2 ? 5.6 : 6.6;
+  };
+
+  b.toc.forEach(drawEntry);
+}
+
+function stampPages(b: PdfBuilder) {
+  const total = b.doc.getNumberOfPages();
+  for (let i = 1; i <= total; i += 1) {
+    b.doc.setPage(i);
+    if (i > 1) {
+      b.text(b.company, MARGIN_X, 10, { size: 8, style: "bold", color: C.ink });
+      b.text(`BRSR  ${b.fyLabel}`, b.pageW - MARGIN_X, 10, { size: 8, color: C.muted, align: "right" });
+      b.text(b.pageSections.get(i) ?? "", MARGIN_X, 15.2, { size: 8, color: C.accent });
+      rgb(b.doc, "setDrawColor", C.line);
+      b.doc.setLineWidth(0.3);
+      b.doc.line(MARGIN_X, HEADER_RULE_Y, b.pageW - MARGIN_X, HEADER_RULE_Y);
+    }
+    rgb(b.doc, "setDrawColor", C.line);
+    b.doc.setLineWidth(0.3);
+    b.doc.line(MARGIN_X, FOOTER_RULE_Y, b.pageW - MARGIN_X, FOOTER_RULE_Y);
+    b.text("ESG Saathi  |  Working paper, not an assurance opinion", MARGIN_X, FOOTER_TEXT_Y, {
+      size: 7.5,
+      color: C.muted,
+    });
+    b.text(`Page ${i} of ${total}`, b.pageW - MARGIN_X, FOOTER_TEXT_Y, { size: 7.5, color: C.muted, align: "right" });
+  }
+}
+
+function fieldColumns(b: PdfBuilder, numeric: boolean): PdfColumn[] {
+  if (!numeric) {
+    const widths = fitWidths([40, 30, 30], b.contentW);
+    return [
+      { header: "Particulars", width: widths[0] },
+      { header: "Current FY", width: widths[1], align: "left" },
+      { header: "Previous FY", width: widths[2], align: "left" },
+    ];
+  }
+  const widths = fitWidths([34, 16, 16, 17, 17], b.contentW);
+  return [
+    { header: "Particulars", width: widths[0] },
+    { header: "Current FY", width: widths[1], align: "right" },
+    { header: "Previous FY", width: widths[2], align: "right" },
+    { header: "Change", width: widths[3], align: "right" },
+    { header: "% change", width: widths[4], align: "right" },
+  ];
+}
+
+function gridColumns(b: PdfBuilder, headers: string[], rows: string[][]): PdfColumn[] {
+  const weights = headers.map((header, idx) => {
+    if (idx === 0) return headers.length > 6 ? 2.4 : 2.8;
+    if (header.startsWith("FY ") || /change/i.test(header)) return 1.35;
+    if (/^P[1-9]$/.test(header)) return 0.85;
+    return 1.15;
+  });
+  const widths = fitWidths(weights, b.contentW);
+  return headers.map((header, idx) => ({
+    header,
+    width: widths[idx],
+    align: columnAlign(header, rows.map((r) => r[idx] ?? "")),
+  }));
 }
 
 function writeDisclosure(b: PdfBuilder, disclosure: BrsrDisclosure) {
-  b.ensureSpace(16);
-  b.paragraph(`${disclosure.ref}  ·  ${disclosure.tier}`, { bold: true, fontSize: 9, color: C.ink });
-  b.paragraph(disclosure.prompt, { fontSize: 9 });
-  disclosure.fields?.forEach((field) => {
-    b.kv(field.unit ? `${field.label} (${field.unit})` : field.label, `${field.current}   |   previous: ${field.previous}`);
+  const promptLines = wrapLines(b.doc, disclosure.prompt, b.contentW, 9.5, "normal");
+  const minH = 8 + promptLines.length * lineStep(9.5) + 16;
+  b.ensureSpace(minH);
+
+  b.text(disclosure.ref, MARGIN_X, b.y, { size: 9, style: "bold", color: C.ink });
+  b.text(disclosure.tier, b.pageW - MARGIN_X, b.y, {
+    size: 8,
+    style: "bold",
+    color: disclosure.tier === "Essential" ? C.accent : C.muted,
+    align: "right",
   });
-  if (disclosure.grid) {
-    if (disclosure.grid.caption) b.paragraph(disclosure.grid.caption, { fontSize: 8, color: C.muted, bold: true });
-    if (disclosure.grid.columns.length <= 6) {
-      b.table(disclosure.grid.columns, disclosure.grid.rows);
-    } else {
-      disclosure.grid.rows.forEach((row) => {
-        b.kv(row[0] ?? "", row.slice(1).map((cell, i) => `${disclosure.grid?.columns[i + 1] ?? ""}: ${cell}`).join(" · "));
-      });
-    }
+  b.y += 5.2;
+  b.paragraph(disclosure.prompt, { size: 9.5, color: C.body, after: 1.4 });
+  if (disclosure.source) b.paragraph(disclosure.source, { size: 8, color: C.muted, after: 2 });
+
+  if (disclosure.fields?.length) {
+    const numeric = disclosure.fields.some(
+      (f) => parseDisplayNumber(f.current) != null || parseDisplayNumber(f.previous) != null,
+    );
+    const rows = disclosure.fields.map((field) => {
+      const label = field.unit ? `${field.label} (${field.unit})` : field.label;
+      if (!numeric) return [label, field.current, field.previous];
+      const [change, pct] = changeCells(field.current, field.previous);
+      return [label, field.current, field.previous, change, pct];
+    });
+    b.table(fieldColumns(b, numeric), rows, { continued: disclosure.ref });
   }
-  if (disclosure.note) b.paragraph(disclosure.note, { fontSize: 8, color: C.muted });
-  b.y += 1;
+
+  if (disclosure.grid) {
+    const years = yearColumnIndexes(disclosure.grid.columns);
+    const headers = years ? [...disclosure.grid.columns, "Change", "% change"] : disclosure.grid.columns;
+    const rows = disclosure.grid.rows.map((row) => {
+      if (!years) return row;
+      return [...row, ...changeCells(row[years[0]] ?? "—", row[years[1]] ?? "—")];
+    });
+    b.table(gridColumns(b, headers, rows), rows, {
+      caption: disclosure.grid.caption || undefined,
+      continued: disclosure.grid.caption || disclosure.ref,
+      fontSize: headers.length > 7 ? 7 : 8,
+    });
+  }
+
+  if (disclosure.note) b.paragraph(disclosure.note, { size: 8, color: C.muted, after: 1.5 });
+  b.gap(3.5);
+}
+
+function writeHeldBack(b: PdfBuilder, items: BrsrDisclosure[]) {
+  if (!items.length) return;
+  b.paragraph(
+    `${items.length} SEBI item${items.length === 1 ? "" : "s"} not held in this workspace`,
+    { size: 8.5, style: "bold", color: C.ink, after: 2 },
+  );
+  const widths = fitWidths([1.1, 5], b.contentW);
+  b.table(
+    [
+      { header: "Ref", width: widths[0] },
+      { header: "SEBI item", width: widths[1] },
+    ],
+    items.map((d) => [d.ref, d.prompt]),
+    { fontSize: 7.5 },
+  );
+}
+
+function writeStats(b: PdfBuilder, report: BrsrReport) {
+  b.sectionBanner(
+    "Statistical summary",
+    "Key figures and year-on-year change",
+    "Computed only from saved calculator and pillar records. Empty cells are left blank. Change is current year minus previous year.",
+  );
+
+  const currentFy = formatFiscalYearLabel(report.fiscalYear);
+  const previousFy = report.priorFiscalYear ? formatFiscalYearLabel(report.priorFiscalYear) : "Previous FY";
+  const groups = [...new Set(report.stats.indicators.map((r) => r.group))];
+  const statWidths = fitWidths([2.35, 1.15, 1.3, 1.3, 1.25, 1.15], b.contentW);
+
+  groups.forEach((group) => {
+    const rows = report.stats.indicators
+      .filter((row) => row.group === group)
+      .map((row) => [row.label, row.unit, row.currentText, row.previousText, row.changeText, row.changePctText]);
+    b.table(
+      [
+        { header: "Indicator", width: statWidths[0] },
+        { header: "Unit", width: statWidths[1] },
+        { header: currentFy, width: statWidths[2], align: "right" },
+        { header: previousFy, width: statWidths[3], align: "right" },
+        { header: "Change", width: statWidths[4], align: "right" },
+        { header: "% change", width: statWidths[5], align: "right" },
+      ],
+      rows,
+      { caption: group },
+    );
+  });
+
+  if (report.stats.mixes.length) {
+    b.ensureSpace(36);
+    b.paragraph("Composition", { size: 11, style: "bold", color: C.ink, after: 3 });
+    report.stats.mixes.forEach((mix) => {
+      const total = mix.total != null ? ` | ${mix.total.toLocaleString("en-IN", { maximumFractionDigits: 2 })} ${mix.unit}` : "";
+      const mixWidths = fitWidths([3, 1.4, 1.2], b.contentW);
+      b.table(
+        [
+          { header: "Component", width: mixWidths[0] },
+          { header: mix.unit, width: mixWidths[1], align: "right" },
+          { header: "Share", width: mixWidths[2], align: "right" },
+        ],
+        mix.slices.map((slice) => [
+          slice.label,
+          slice.value.toLocaleString("en-IN", { maximumFractionDigits: 2 }),
+          `${slice.sharePct.toLocaleString("en-IN", { maximumFractionDigits: 1 })}%`,
+        ]),
+        { caption: `${mix.title}${total}` },
+      );
+    });
+  }
+
+  const covWidths = fitWidths([1, 3.4, 1.1, 1.1, 1.1], b.contentW);
+  b.ensureSpace(78);
+  b.table(
+    [
+      { header: "Principle", width: covWidths[0] },
+      { header: "Subject", width: covWidths[1] },
+      { header: "Disclosed", width: covWidths[2], align: "right" },
+      { header: "Mapped", width: covWidths[3], align: "right" },
+      { header: "Coverage", width: covWidths[4], align: "right" },
+    ],
+    report.stats.principles.map((row) => [row.id, row.title, String(row.disclosed), String(row.total), `${row.pct.toFixed(0)}%`]),
+    { caption: "Essential indicator coverage by principle" },
+  );
+
+  report.stats.notes.forEach((note) => b.paragraph(note, { size: 8, color: C.muted, after: 1.4 }));
+}
+
+function writeSources(b: PdfBuilder, report: BrsrReport) {
+  b.sectionBanner(
+    "Source register",
+    "Workspace records used in this filing",
+    "Each module is listed with the figures taken into the disclosure tables.",
+  );
+  const widths = fitWidths([1.6, 1.2, 1.1, 2.6], b.contentW);
+  b.table(
+    [
+      { header: "Module", width: widths[0] },
+      { header: "Group", width: widths[1] },
+      { header: "Status", width: widths[2] },
+      { header: "Figures used", width: widths[3] },
+    ],
+    report.sources.map((source) => [
+      source.label,
+      source.group,
+      source.available ? "Included" : "Not saved",
+      source.available ? source.detail : "Not saved for this year",
+    ]),
+  );
+}
+
+function writeChapter(b: PdfBuilder, chapter: { code: string; title: string; intro: string; disclosures: BrsrDisclosure[] }) {
+  b.chapterHead(chapter.code, chapter.title, chapter.intro);
+  const shown = chapter.disclosures.filter((d) => d.mapped !== false);
+  const heldBack = chapter.disclosures.filter((d) => d.mapped === false);
+  shown.forEach((disclosure) => writeDisclosure(b, disclosure));
+  writeHeldBack(b, heldBack);
+}
+
+export async function createBrsrPdfDocument(report: BrsrReport, logoUrl: string | null = null): Promise<jsPDF> {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+  const b = new PdfBuilder(doc, logoUrl, report);
+  addCover(b, report);
+
+  b.startSection("Contents", "Contents", 1);
+  b.tocPage = b.page;
+
+  b.startSection("Statistical summary", "Statistical summary", 1);
+  writeStats(b, report);
+
+  b.startSection("Source register", "Source register", 1);
+  writeSources(b, report);
+
+  for (const part of report.parts) {
+    const sectionTitle = part.title.replace(/^Section [ABC] · /, "");
+    part.chapters.forEach((chapter, idx) => {
+      b.startSection(
+        idx === 0 ? part.title : `${part.id}  |  ${chapter.code}  ${chapter.title}`,
+        idx === 0 ? part.title : undefined,
+        1,
+      );
+      b.toc.push({ title: `${chapter.code}  ${chapter.title}`, page: b.page, level: 2 });
+      if (idx === 0) {
+        b.sectionBanner(`Section ${part.id}`, sectionTitle, part.summary);
+      }
+      writeChapter(b, chapter);
+    });
+  }
+
+  b.gap(2);
+  b.paragraph(
+    `Prepared ${new Date(report.generatedAt).toLocaleString("en-IN")} from workspace records for ${formatFiscalYearLabel(report.fiscalYear)}. Refresh Calculators and ESG Pillars, then reopen this report to update figures.`,
+    { size: 8, color: C.muted },
+  );
+
+  writeContents(b);
+  stampPages(b);
+  return doc;
 }
 
 async function buildPdf(report: BrsrReport): Promise<jsPDF> {
-  const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ unit: "mm", format: "a4" });
   const logoUrl = await loadLogoDataUrl();
-  const b = new PdfBuilder(doc, logoUrl);
-  addCover(b, report);
-
-  b.newPage();
-  b.heading("Statistical summary");
-  b.paragraph("Year-on-year figures are computed only from saved records. Change is current year minus previous year.", {
-    fontSize: 9,
-    color: C.muted,
-  });
-  b.table(
-    ["Indicator", "Unit", formatFiscalYearLabel(report.fiscalYear), report.priorFiscalYear ? formatFiscalYearLabel(report.priorFiscalYear) : "Previous FY", "Change", "% change"],
-    report.stats.indicators.map((row) => [row.label, row.unit, row.currentText, row.previousText, row.changeText, row.changePctText]),
-  );
-  b.paragraph("Essential coverage by principle", { bold: true, fontSize: 10 });
-  b.table(
-    ["Principle", "Subject", "Disclosed", "Mapped", "Coverage"],
-    report.stats.principles.map((row) => [row.id, row.title, String(row.disclosed), String(row.total), `${row.pct.toFixed(0)}%`]),
-  );
-  report.stats.mixes.forEach((mix) => {
-    b.paragraph(mix.title, { bold: true, fontSize: 10 });
-    b.table(
-      ["Component", mix.unit, "Share"],
-      mix.slices.map((slice) => [slice.label, slice.value.toFixed(2), `${slice.sharePct.toFixed(1)}%`]),
-    );
-  });
-  report.stats.notes.forEach((note) => b.paragraph(note, { fontSize: 8, color: C.muted }));
-
-  b.newPage();
-  b.heading("Source register");
-  report.sources.forEach((s) => b.kv(`${s.group} · ${s.label}`, s.available ? s.detail : "Not saved"));
-
-  for (const part of report.parts) {
-    b.newPage();
-    b.heading(part.title);
-    b.paragraph(part.summary, { fontSize: 9, color: C.muted });
-    for (const chapter of part.chapters) {
-      b.ensureSpace(12);
-      b.paragraph(`${chapter.code}  ${chapter.title}`, { bold: true, fontSize: 11, color: C.ink });
-      b.paragraph(chapter.intro, { fontSize: 8, color: C.muted });
-      const shown = chapter.disclosures.filter((d) => d.mapped !== false);
-      const heldBack = chapter.disclosures.filter((d) => d.mapped === false);
-      shown.forEach((disclosure) => writeDisclosure(b, disclosure));
-      if (heldBack.length) {
-        b.paragraph(
-          `${heldBack.length} SEBI item${heldBack.length === 1 ? "" : "s"} not held in this workspace: ${heldBack.map((d) => d.ref).join(", ")}.`,
-          { fontSize: 8, color: C.muted },
-        );
-      }
-    }
-  }
-
-  b.paragraph(
-    `Generated ${new Date(report.generatedAt).toLocaleString("en-IN")}. Refresh Calculators and ESG Pillars, then reopen this report to update figures.`,
-    { fontSize: 9, color: C.muted },
-  );
-
-  return doc;
+  return createBrsrPdfDocument(report, logoUrl);
 }
 
 function escapeXml(text: string): string {
