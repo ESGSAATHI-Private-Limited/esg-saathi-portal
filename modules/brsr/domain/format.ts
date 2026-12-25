@@ -51,3 +51,41 @@ export function avg(values: Array<number | null | undefined>): number | null {
   if (!nums.length) return null;
   return nums.reduce((s, n) => s + n, 0) / nums.length;
 }
+
+export function parseDisplayNumber(value: string): number | null {
+  const raw = value.trim();
+  if (!raw || raw === "—" || raw === "Not disclosed" || raw === "Not captured in workspace") return null;
+  if (/^(yes|no)$/i.test(raw)) return null;
+  const cleaned = raw.replace(/,/g, "").replace(/%/g, "").replace(/^\+/, "");
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function yoyChange(
+  current?: number | null,
+  previous?: number | null,
+): { change: number | null; pct: number | null } {
+  if (current == null || previous == null || !Number.isFinite(current) || !Number.isFinite(previous)) {
+    return { change: null, pct: null };
+  }
+  const change = current - previous;
+  const pct = previous === 0 ? null : (change / Math.abs(previous)) * 100;
+  return { change, pct };
+}
+
+export function fmtSigned(n?: number | null, digits = 2): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  const body = fmtNum(Math.abs(n), digits);
+  if (n > 0) return `+${body}`;
+  if (n < 0) return `−${body}`;
+  return body;
+}
+
+export function fmtSignedPct(n?: number | null, digits = 1): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  const body = fmtPct(Math.abs(n), digits);
+  if (n > 0) return `+${body}`;
+  if (n < 0) return `−${body}`;
+  return body;
+}

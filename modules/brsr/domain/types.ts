@@ -49,6 +49,48 @@ export type BrsrCoverage = {
   parts: Record<"A" | "B" | "C", number>;
 };
 
+export type BrsrStatRow = {
+  group: string;
+  label: string;
+  unit: string;
+  current: number | null;
+  previous: number | null;
+  currentText: string;
+  previousText: string;
+  changeText: string;
+  changePctText: string;
+};
+
+export type BrsrMixSlice = {
+  label: string;
+  value: number;
+  sharePct: number;
+};
+
+export type BrsrMix = {
+  id: string;
+  title: string;
+  unit: string;
+  total: number | null;
+  slices: BrsrMixSlice[];
+};
+
+export type BrsrPrincipleCoverage = {
+  id: string;
+  title: string;
+  disclosed: number;
+  total: number;
+  pct: number;
+};
+
+export type BrsrStats = {
+  highlights: Array<{ label: string; value: string; hint: string }>;
+  indicators: BrsrStatRow[];
+  mixes: BrsrMix[];
+  principles: BrsrPrincipleCoverage[];
+  notes: string[];
+};
+
 export type BrsrChapter = {
   id: string;
   code: string;
@@ -160,6 +202,7 @@ export type BrsrReport = {
   entity: BrsrEntityProfile;
   scores: BrsrScoreResult;
   coverage: BrsrCoverage;
+  stats: BrsrStats;
   sources: BrsrSourceStatus[];
   parts: BrsrPart[];
   sectionA: BrsrSectionARow[];

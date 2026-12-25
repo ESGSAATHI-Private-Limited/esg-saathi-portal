@@ -1,6 +1,7 @@
 import { BRSR_PRINCIPLES, getBrsrPillarWeights } from "@/modules/brsr/domain/principles";
 import { encodeBrsrReportId } from "@/modules/brsr/domain/reportId";
 import { assembleFiling, coverageFromParts } from "@/modules/brsr/domain/assembleFiling";
+import { buildBrsrStats } from "@/modules/brsr/domain/buildBrsrStats";
 import {
   avg,
   clampScore,
@@ -368,6 +369,7 @@ export function buildBrsrReport(sources: BrsrSources, previous: BrsrSources | nu
   const sectionB = buildSectionB(sources);
   const parts = assembleFiling(sources, previous);
   const coverage = coverageFromParts(parts);
+  const stats = buildBrsrStats(sources, previous, parts);
   const essentialPct = coverage.essentialTotal
     ? (coverage.essentialDisclosed / coverage.essentialTotal) * 100
     : 0;
@@ -415,6 +417,7 @@ export function buildBrsrReport(sources: BrsrSources, previous: BrsrSources | nu
       })),
     },
     coverage,
+    stats,
     sources: sourcesStatus,
     parts,
     sectionA,

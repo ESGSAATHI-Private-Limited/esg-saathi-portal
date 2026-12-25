@@ -9,7 +9,7 @@ const LOGO_PATH = "/logoC.png";
 const MARGIN = 16;
 const FOOTER_H = 12;
 const LINE_H = 5;
-const REPORT_VERSION = "2.0";
+const REPORT_VERSION = "2.1";
 
 const C = {
   ink: [27, 39, 64] as const,
@@ -267,6 +267,7 @@ function addCover(b: PdfBuilder, report: BrsrReport) {
   b.kv("Filing status", report.scores.readiness);
   b.kv("Essential indicators", `${report.coverage.essentialDisclosed} / ${report.coverage.essentialTotal}`);
   b.kv("Leadership indicators", `${report.coverage.leadershipDisclosed} / ${report.coverage.leadershipTotal}`);
+  report.stats.highlights.forEach((item) => b.kv(item.label, `${item.value} · ${item.hint}`));
   b.y += 4;
   b.paragraph(
     "This pack is compiled from saved Calculators (ISF, Scope 3 GHG, Net Zero) and ESG Pillars (Environmental, Workforce, Stakeholder & HR, Governance). Figures that the workspace does not hold are marked, not estimated. It is not a stock-exchange filing or an assurance opinion.",
@@ -304,6 +305,30 @@ async function buildPdf(report: BrsrReport): Promise<jsPDF> {
   addCover(b, report);
 
   b.newPage();
+  b.heading("Statistical summary");
+  b.paragraph("Year-on-year figures are computed only from saved records. Change is current year minus previous year.", {
+    fontSize: 9,
+    color: C.muted,
+  });
+  b.table(
+    ["Indicator", "Unit", formatFiscalYearLabel(report.fiscalYear), report.priorFiscalYear ? formatFiscalYearLabel(report.priorFiscalYear) : "Previous FY", "Change", "% change"],
+    report.stats.indicators.map((row) => [row.label, row.unit, row.currentText, row.previousText, row.changeText, row.changePctText]),
+  );
+  b.paragraph("Essential coverage by principle", { bold: true, fontSize: 10 });
+  b.table(
+    ["Principle", "Subject", "Disclosed", "Mapped", "Coverage"],
+    report.stats.principles.map((row) => [row.id, row.title, String(row.disclosed), String(row.total), `${row.pct.toFixed(0)}%`]),
+  );
+  report.stats.mixes.forEach((mix) => {
+    b.paragraph(mix.title, { bold: true, fontSize: 10 });
+    b.table(
+      ["Component", mix.unit, "Share"],
+      mix.slices.map((slice) => [slice.label, slice.value.toFixed(2), `${slice.sharePct.toFixed(1)}%`]),
+    );
+  });
+  report.stats.notes.forEach((note) => b.paragraph(note, { fontSize: 8, color: C.muted }));
+
+  b.newPage();
   b.heading("Source register");
   report.sources.forEach((s) => b.kv(`${s.group} · ${s.label}`, s.available ? s.detail : "Not saved"));
 
@@ -315,7 +340,15 @@ async function buildPdf(report: BrsrReport): Promise<jsPDF> {
       b.ensureSpace(12);
       b.paragraph(`${chapter.code}  ${chapter.title}`, { bold: true, fontSize: 11, color: C.ink });
       b.paragraph(chapter.intro, { fontSize: 8, color: C.muted });
-      chapter.disclosures.forEach((disclosure) => writeDisclosure(b, disclosure));
+      const shown = chapter.disclosures.filter((d) => d.mapped !== false);
+      const heldBack = chapter.disclosures.filter((d) => d.mapped === false);
+      shown.forEach((disclosure) => writeDisclosure(b, disclosure));
+      if (heldBack.length) {
+        b.paragraph(
+          `${heldBack.length} SEBI item${heldBack.length === 1 ? "" : "s"} not held in this workspace: ${heldBack.map((d) => d.ref).join(", ")}.`,
+          { fontSize: 8, color: C.muted },
+        );
+      }
     }
   }
 
@@ -361,6 +394,12 @@ export async function downloadBrsrReportXbrl(report: BrsrReport) {
   facts.push(numFact("LeadershipDisclosed", report.coverage.leadershipDisclosed));
   facts.push(numFact("LeadershipTotal", report.coverage.leadershipTotal));
   facts.push(numFact("CompletenessPct", report.scores.completenessPct));
+  for (const row of report.stats.indicators) {
+    if (row.current != null) facts.push(numFact(`Stat_${row.label.replace(/[^A-Za-z0-9]+/g, "")}`, row.current));
+  }
+  for (const row of report.stats.principles) {
+    facts.push(numFact(`${row.id}_CoveragePct`, row.pct));
+  }
 
   for (const part of report.parts) {
     for (const chapter of part.chapters) {

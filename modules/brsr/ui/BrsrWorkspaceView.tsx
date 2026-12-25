@@ -110,10 +110,7 @@ export default function BrsrWorkspaceView({
             { label: "Section A", value: `${Math.round(report.coverage.parts.A)}%` },
             { label: "Section B", value: `${Math.round(report.coverage.parts.B)}%` },
             { label: "Section C", value: `${Math.round(report.coverage.parts.C)}%` },
-            {
-              label: "Leadership",
-              value: `${report.coverage.leadershipDisclosed}/${report.coverage.leadershipTotal}`,
-            },
+            { label: "Scope 1+2", value: report.stats.highlights[0]?.value ?? "—" },
           ].map((item) => (
             <div key={item.label}>
               <p style={{ fontSize: 10, fontWeight: 600, color: "var(--color-text-muted)", textTransform: "uppercase" }}>
